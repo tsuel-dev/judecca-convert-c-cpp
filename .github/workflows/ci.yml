@@ -8,21 +8,6 @@ on:
     - cron: "0 3 * * 1"  # Weekly Monday 03:00 UTC check against latest Judecca-FIR
 
 jobs:
-  unit:
-    name: Unit tests (Python ${{ matrix.python }}, ${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        python: ["3.11", "3.12", "3.13"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s tests -v
-
   e2e:
     name: Live E2E on judeccaFIR (Linux)
     runs-on: ubuntu-latest
@@ -30,9 +15,6 @@ jobs:
       JUDECCA_VERSION: v1.3.2
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Install judeccaFIR + runtime
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,7 +23,9 @@ jobs:
           set -euo pipefail
           ver="$JUDECCA_VERSION"
           if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            latest=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN"               "https://api.github.com/repos/A2SIDE-LLC/Judecca-FIR/releases/latest"               | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])" || true)
+            latest=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/A2SIDE-LLC/Judecca-FIR/releases/latest" \
+              | jq -r '.tag_name // empty' || true)
             if [ -n "$latest" ]; then ver="$latest"; fi
           fi
           echo "Testing with Judecca-FIR $ver"
@@ -50,24 +34,50 @@ jobs:
           tarball="judeccaFIR-${ver}-linux-x86_64.tar.gz"
           curl -fsSL -o "$tarball" "$base/releases/download/${ver}/$tarball"
           curl -fsSL -o SHA256SUMS.txt "$base/releases/download/${ver}/SHA256SUMS.txt"
-          sha256sum -c SHA256SUMS.txt
+          sha256sum -c --ignore-missing SHA256SUMS.txt
           curl -fsSL -o src.tar.gz "$base/archive/refs/tags/${ver}.tar.gz"
           mkdir judecca && tar -xzf src.tar.gz -C judecca --strip-components=1
           tar -xzf "$tarball" -C judecca
           echo "JUDECCA_BIN=$PWD/judecca/judeccaFIR" >> "$GITHUB_ENV"
-      - run: '"$JUDECCA_BIN" --version'
-      - run: python -m unittest discover -s tests -v
+          echo "JUDECCA_STDLIB_RT_C=$PWD/judecca/runtime/fir_stdlib_rt.c" >> "$GITHUB_ENV"
+      - name: Verify single-file bundle is up to date
+        run: |
+          make bundle
+          git diff --exit-code judconv_c_cpp.jud
+      - name: Build pure-Judecca converter & run live 6-tier E2E
+        run: |
+          "$JUDECCA_BIN" --version
+          make build
+          bash tests/run_e2e.sh
 
   build:
+    # Preserved Ruleset check name; builds native pure-Judecca binary + release bundle
     name: Build sdist + wheel
     runs-on: ubuntu-latest
+    env:
+      JUDECCA_VERSION: v1.3.2
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install build
-      - run: python -m build
+      - name: Install judeccaFIR + runtime
+        run: |
+          set -euo pipefail
+          ver="$JUDECCA_VERSION"
+          mkdir -p "$RUNNER_TEMP/jfir" && cd "$RUNNER_TEMP/jfir"
+          base="https://github.com/A2SIDE-LLC/Judecca-FIR"
+          tarball="judeccaFIR-${ver}-linux-x86_64.tar.gz"
+          curl -fsSL -o "$tarball" "$base/releases/download/${ver}/$tarball"
+          curl -fsSL -o SHA256SUMS.txt "$base/releases/download/${ver}/SHA256SUMS.txt"
+          sha256sum -c --ignore-missing SHA256SUMS.txt
+          curl -fsSL -o src.tar.gz "$base/archive/refs/tags/${ver}.tar.gz"
+          mkdir judecca && tar -xzf src.tar.gz -C judecca --strip-components=1
+          tar -xzf "$tarball" -C judecca
+          echo "JUDECCA_BIN=$PWD/judecca/judeccaFIR" >> "$GITHUB_ENV"
+          echo "JUDECCA_STDLIB_RT_C=$PWD/judecca/runtime/fir_stdlib_rt.c" >> "$GITHUB_ENV"
+      - name: Build release artifacts
+        run: |
+          make bundle
+          git diff --exit-code judconv_c_cpp.jud
+          make release
       - uses: actions/upload-artifact@v4
         with:
           name: dist

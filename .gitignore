@@ -1,13 +1,8 @@
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
+# Compiled pure-Judecca converter binary & build outputs
+judconv-c-cpp
 dist/
 build/
-.pytest_cache/
-.venv/
-venv/
+out/
 *.wasm
 *.exe
-out/
-split/
+*.o

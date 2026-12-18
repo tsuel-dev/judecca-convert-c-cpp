@@ -1,0 +1,34 @@
+// =========================================================================
+// Pure Judecca Entry Point: judconv-c-cpp (src/main.jud)
+// =========================================================================
+
+:main<> -> word {
+    [st::65536 :ffi_buf_alloc];
+    st :io_init 0 = ?{ 1 :return; }:{ 0 :drop; };
+    st :parse_cli;
+
+    [hv::st 424 :r64];
+    hv 2 = ?{
+        st "judconv-c-cpp 2.0.0 (Pure Judecca Self-Hosted Converter)\n" :os;
+        st 0 st 40 :r64 st 472 :r64 :io_write_out :drop;
+        0 :return;
+    }:{ 0 :drop; };
+    hv 1 = ?{
+        st "Usage: judconv-c-cpp [input.c|input.cpp] [--to jds|jai|jud|j9|ghost|jjs|all] [-o output]\n" :os;
+        st "Env:   JUDCONV_IN, JUDCONV_OUT, JUDCONV_TO, JUDCONV_DOMAIN\n" :os;
+        st 0 st 40 :r64 st 472 :r64 :io_write_out :drop;
+        0 :return;
+    }:{ 0 :drop; };
+
+    st :io_read_in 0 = ?{
+        st "judconv-c-cpp: failed to read input\n" :io_eprint;
+        1 :return;
+    }:{ 0 :drop; };
+
+    st :cc_parse;
+    st :emit_all_and_write 0 = ?{
+        st "judconv-c-cpp: failed to write output\n" :io_eprint;
+        1 :return;
+    }:{ 0 :drop; };
+    0;
+};

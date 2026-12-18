@@ -1,0 +1,994 @@
+%u64;
+// =========================================================================
+// Judecca-Convert Pure Judecca Runtime Core (src/core.jud)
+// 100% self-hosted in Judecca Tier 3 (.jud), zero Python/external runtime.
+// =========================================================================
+
+// --- Low-level buffer helpers ---
+
+:r64<buf:word off:word> -> word {
+    buf off :ffi_buf_read_i64;
+};
+
+:w64<buf:word off:word val:word> -> void {
+    buf off val :ffi_buf_write_i64 :drop;
+};
+
+:bget<buf:word off:word> -> word {
+    buf off :ffi_buf_read_i64 255 &;
+};
+
+:bset<buf:word off:word ch:word> -> void {
+    [old::buf off :ffi_buf_read_i64];
+    buf off old 0xffffffffffffff00 & ch 255 & | :ffi_buf_write_i64 :drop;
+};
+
+// --- Active output buffer emitters (st[464]=buf, st[472]=len) ---
+
+:oc<st:word ch:word> -> void {
+    [ob::st 464 :r64];
+    [ol::st 472 :r64];
+    ob ol ch :bset;
+    st 472 ol 1 + :w64;
+};
+
+:os<st:word cstr:word> -> void {
+    [ob::st 464 :r64];
+    [ol::st 472 :r64];
+    [n::ob ol cstr :ffi_buf_write_str];
+    n 0xffffffff < ?{
+        st 472 ol n + :w64;
+    }:{ 0 :drop; };
+};
+
+:osp<st:word sp:word> -> void {
+    [len::sp 0xffffffff &];
+    len 0 = ?{ :return; }:{ 0 :drop; };
+    [off::sp 32 >>];
+    [ob::st 464 :r64];
+    [ol::st 472 :r64];
+    [sb::st 88 :r64];
+    [dp::ob :ffi_buf_ptr ol +];
+    [srcp::sb :ffi_buf_ptr off +];
+    st 344 :r64 dp srcp len :ffi_call3 :drop;
+    st 472 ol len + :w64;
+};
+
+:ou64<st:word n:word> -> void {
+    n 0 = ?{
+        st 48 :oc;
+        :return;
+    }:{ 0 :drop; };
+    [db::32 :ffi_buf_alloc];
+    [cnt::0];
+    [v::n];
+    32 #{
+        v 0 = ?{ :break; }:{ 0 :drop; };
+        db cnt 48 v 10 % + :bset;
+        v 10 / -> v;
+        cnt 1 + -> cnt;
+    };
+    [i::cnt];
+    cnt #{
+        i 1 - -> i;
+        st db i :bget :oc;
+    };
+    db :ffi_buf_free :drop;
+};
+
+:ohex<st:word n:word> -> void {
+    st "0x" :os;
+    n 0 = ?{
+        st 48 :oc;
+        :return;
+    }:{ 0 :drop; };
+    [db::32 :ffi_buf_alloc];
+    [cnt::0];
+    [v::n];
+    32 #{
+        v 0 = ?{ :break; }:{ 0 :drop; };
+        [d::v 15 &];
+        [ch::48 d +];
+        d 10 >= ?{ 87 d + -> ch; }:{ 0 :drop; };
+        db cnt ch :bset;
+        v 4 >> -> v;
+        cnt 1 + -> cnt;
+    };
+    [i::cnt];
+    cnt #{
+        i 1 - -> i;
+        st db i :bget :oc;
+    };
+    db :ffi_buf_free :drop;
+};
+
+:oind<st:word ind:word> -> void {
+    ind #{
+        st "    " :os;
+    };
+};
+
+// --- String pool (packed sp = (off << 32) | len in str_buf st[88], NUL-terminated) ---
+
+:sp_buf<st:word buf:word off:word len:word> -> word {
+    [sb::st 88 :r64];
+    [sl::st 96 :r64];
+    len 0 > ?{
+        [dp::sb :ffi_buf_ptr sl +];
+        [sp0::buf :ffi_buf_ptr off +];
+        st 344 :r64 dp sp0 len :ffi_call3 :drop;
+    }:{ 0 :drop; };
+    sb sl len + 0 :bset;
+    st 96 sl len + 1 + :w64;
+    sl 32 << len 0xffffffff & |;
+};
+
+:sp_cstr<st:word cstr:word> -> word {
+    [sb::st 88 :r64];
+    [sl::st 96 :r64];
+    [n::sb sl cstr :ffi_buf_write_str];
+    n 0xffffffff >= ?{ 0 -> n; }:{ 0 :drop; };
+    sb sl n + 0 :bset;
+    st 96 sl n + 1 + :w64;
+    sl 32 << n 0xffffffff & |;
+};
+
+:sp_cat<st:word sp1:word sp2:word> -> word {
+    [sb::st 88 :r64];
+    [sl::st 96 :r64];
+    [l1::sp1 0xffffffff &];
+    [o1::sp1 32 >>];
+    [l2::sp2 0xffffffff &];
+    [o2::sp2 32 >>];
+    [base::sb :ffi_buf_ptr];
+    l1 0 > ?{
+        st 344 :r64 base sl + base o1 + l1 :ffi_call3 :drop;
+    }:{ 0 :drop; };
+    l2 0 > ?{
+        st 344 :r64 base sl + l1 + base o2 + l2 :ffi_call3 :drop;
+    }:{ 0 :drop; };
+    [tot::l1 l2 +];
+    sb sl tot + 0 :bset;
+    st 96 sl tot + 1 + :w64;
+    sl 32 << tot 0xffffffff & |;
+};
+
+:sp_cat_u64<st:word sp1:word n:word> -> word {
+    [sb::st 88 :r64];
+    [sl::st 96 :r64];
+    [l1::sp1 0xffffffff &];
+    [o1::sp1 32 >>];
+    [base::sb :ffi_buf_ptr];
+    l1 0 > ?{
+        st 344 :r64 base sl + base o1 + l1 :ffi_call3 :drop;
+    }:{ 0 :drop; };
+    [pos::sl l1 +];
+    n 0 = ?{
+        sb pos 48 :bset;
+        pos 1 + -> pos;
+    }:{
+        [db::32 :ffi_buf_alloc];
+        [cnt::0];
+        [v::n];
+        32 #{
+            v 0 = ?{ :break; }:{ 0 :drop; };
+            db cnt 48 v 10 % + :bset;
+            v 10 / -> v;
+            cnt 1 + -> cnt;
+        };
+        [i::cnt];
+        cnt #{
+            i 1 - -> i;
+            sb pos db i :bget :bset;
+            pos 1 + -> pos;
+        };
+        db :ffi_buf_free :drop;
+    };
+    sb pos 0 :bset;
+    [tot::pos sl -];
+    st 96 pos 1 + :w64;
+    sl 32 << tot 0xffffffff & |;
+};
+
+:seqc<st:word sp:word cstr:word> -> word {
+    [len::sp 0xffffffff &];
+    [clen::st 336 :r64 cstr :ffi_call1];
+    len clen != ?{ 0 :return; }:{ 0 :drop; };
+    len 0 = ?{ 1 :return; }:{ 0 :drop; };
+    [off::sp 32 >>];
+    [p::st 88 :r64 :ffi_buf_ptr off +];
+    [rc::st 352 :r64 p cstr len :ffi_call3 0xffffffff &];
+    rc 0 = ?{ 1 :return; }:{ 0 :return; };
+};
+
+:seq<st:word sp1:word sp2:word> -> word {
+    [l1::sp1 0xffffffff &];
+    [l2::sp2 0xffffffff &];
+    l1 l2 != ?{ 0 :return; }:{ 0 :drop; };
+    l1 0 = ?{ 1 :return; }:{ 0 :drop; };
+    [base::st 88 :r64 :ffi_buf_ptr];
+    [p1::base sp1 32 >> +];
+    [p2::base sp2 32 >> +];
+    [rc::st 352 :r64 p1 p2 l1 :ffi_call3 0xffffffff &];
+    rc 0 = ?{ 1 :return; }:{ 0 :return; };
+};
+
+:sp_u64<st:word sp:word> -> word {
+    [sb::st 88 :r64];
+    [off::sp 32 >>];
+    [len::sp 0xffffffff &];
+    len 0 = ?{ 0 :return; }:{ 0 :drop; };
+    [i::0];
+    [base::10];
+    len 2 >= ?{
+        [c0::sb off :bget];
+        [c1::sb off 1 + :bget];
+        c0 48 = c1 120 = c1 88 = :or :and ?{
+            16 -> base;
+            2 -> i;
+        }:{
+            c0 48 = c1 98 = c1 66 = :or :and ?{
+                2 -> base;
+                2 -> i;
+            }:{ 0 :drop; };
+        };
+    }:{ 0 :drop; };
+    [val::0];
+    len #{
+        i len >= ?{ :break; }:{ 0 :drop; };
+        [ch::sb off i + :bget];
+        i 1 + -> i;
+        ch 95 = ?{ :continue; }:{ 0 :drop; };
+        // Stop at type suffix like u64, i32, UL, f
+        [d::99];
+        ch 48 >= ch 57 <= :and ?{ ch 48 - -> d; }:{
+            base 16 = ?{
+                ch 97 >= ch 102 <= :and ?{ ch 87 - -> d; }:{
+                    ch 65 >= ch 70 <= :and ?{ ch 55 - -> d; }:{ 0 :drop; };
+                };
+            }:{ 0 :drop; };
+        };
+        d base >= ?{ :break; }:{ 0 :drop; };
+        val base * d + -> val;
+    };
+    val;
+};
+
+:fnv1a<st:word sp:word> -> word {
+    [sb::st 88 :r64];
+    [off::sp 32 >>];
+    [len::sp 0xffffffff &];
+    [h::0xcbf29ce484222325];
+    [i::0];
+    len #{
+        [b::sb off i + :bget];
+        h b ^ 0x100000001b3 * -> h;
+        i 1 + -> i;
+    };
+    h;
+};
+
+// --- AST Arena (ast_buf st[72], 64B/node: fld 0..7) & Symbol Table (sym_buf st[104]) ---
+
+:nnew<st:word kind:word a:word b:word c:word d:word> -> word {
+    [ab::st 72 :r64];
+    [id::st 80 :r64];
+    [base::id 64 *];
+    ab base kind :w64;
+    ab base 8 + a :w64;
+    ab base 16 + b :w64;
+    ab base 24 + c :w64;
+    ab base 32 + d :w64;
+    ab base 40 + 0 :w64;
+    ab base 48 + 0 :w64;
+    ab base 56 + 0 :w64;
+    st 80 id 1 + :w64;
+    id;
+};
+
+:nget<st:word id:word fld:word> -> word {
+    id 0 = ?{ 0 :return; }:{ 0 :drop; };
+    st 72 :r64 id 64 * fld 8 * + :r64;
+};
+
+:nset<st:word id:word fld:word val:word> -> void {
+    id 0 = ?{ :return; }:{ 0 :drop; };
+    st 72 :r64 id 64 * fld 8 * + val :w64;
+};
+
+:nadd<st:word head:word node:word> -> word {
+    node 0 = ?{ head :return; }:{ 0 :drop; };
+    head 0 = ?{ node :return; }:{ 0 :drop; };
+    [cur::head];
+    200000 #{
+        [nx::st cur 7 :nget];
+        nx 0 = ?{ :break; }:{ 0 :drop; };
+        nx -> cur;
+    };
+    st cur 7 node :nset;
+    head;
+};
+
+:sadd<st:word kind:word name:word v1:word v2:word v3:word> -> word {
+    [sb::st 104 :r64];
+    [idx::st 112 :r64];
+    [base::idx 64 *];
+    sb base kind :w64;
+    sb base 8 + name :w64;
+    sb base 16 + v1 :w64;
+    sb base 24 + v2 :w64;
+    sb base 32 + v3 :w64;
+    sb base 40 + 0 :w64;
+    sb base 48 + 0 :w64;
+    sb base 56 + 0 :w64;
+    st 112 idx 1 + :w64;
+    idx;
+};
+
+:sfind<st:word kind:word name:word> -> word {
+    [sb::st 104 :r64];
+    [cnt::st 112 :r64];
+    [i::cnt];
+    cnt #{
+        i 1 <= ?{ :break; }:{ 0 :drop; };
+        i 1 - -> i;
+        [base::i 64 *];
+        sb base :r64 kind = ?{
+            st sb base 8 + :r64 name :seq ?{
+                i :return;
+            }:{ 0 :drop; };
+        }:{ 0 :drop; };
+    };
+    0;
+};
+
+:sfind2<st:word kind:word name:word v1:word> -> word {
+    [sb::st 104 :r64];
+    [cnt::st 112 :r64];
+    [i::cnt];
+    cnt #{
+        i 1 <= ?{ :break; }:{ 0 :drop; };
+        i 1 - -> i;
+        [base::i 64 *];
+        sb base :r64 kind = ?{
+            st sb base 8 + :r64 name :seq ?{
+                st sb base 16 + :r64 v1 :seq ?{
+                    i :return;
+                }:{ 0 :drop; };
+            }:{ 0 :drop; };
+        }:{ 0 :drop; };
+    };
+    0;
+};
+
+:sget<st:word idx:word fld:word> -> word {
+    idx 0 = ?{ 0 :return; }:{ 0 :drop; };
+    st 104 :r64 idx 64 * fld 8 * + :r64;
+};
+
+:sset<st:word idx:word fld:word val:word> -> void {
+    idx 0 = ?{ :return; }:{ 0 :drop; };
+    st 104 :r64 idx 64 * fld 8 * + val :w64;
+};
+
+// --- Identifier Sanitization & Fresh Temp Vars ---
+
+:fresh_var<st:word pfx_cstr:word> -> word {
+    [seq_n::st 248 :r64];
+    st 248 seq_n 1 + :w64;
+    [p::st pfx_cstr :sp_cstr];
+    st p seq_n :sp_cat_u64;
+};
+
+:san_id<st:word sp:word> -> word {
+    [bad::0];
+    st sp "let" :seqc st sp "fn" :seqc :or st sp "if" :seqc :or st sp "else" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "while" :seqc st sp "for" :seqc :or st sp "in" :seqc :or st sp "loop" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "break" :seqc st sp "continue" :seqc :or st sp "return" :seqc :or st sp "const" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "word" :seqc st sp "void" :seqc :or st sp "bool" :seqc :or st sp "u8" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "u16" :seqc st sp "u32" :seqc :or st sp "u64" :seqc :or st sp "i64" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "true" :seqc st sp "false" :seqc :or st sp "max" :seqc :or st sp "print" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "function" :seqc st sp "var" :seqc :or st sp "end" :seqc :or st sp "mut" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad 0 = ?{
+        st sp "and" :seqc st sp "or" :seqc :or st sp "not" :seqc :or st sp "dup" :seqc :or st sp "drop" :seqc :or st sp "swap" :seqc :or ?{ 1 -> bad; }:{ 0 :drop; };
+    }:{ 0 :drop; };
+    bad ?{
+        st st "v_" :sp_cstr sp :sp_cat :return;
+    }:{ 0 :drop; };
+    sp;
+};
+
+// --- Break / Continue Loop Lowering (ensures 100% compatibility across all 6 tiers + check) ---
+
+:scan_bc<st:word head:word> -> word {
+    // Returns bitmask: bit0=has_break, bit1=has_continue (does NOT descend into nested loops)
+    [mask::0];
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [k::st cur 0 :nget];
+        k 18 = ?{ mask 1 | -> mask; }:{
+            k 19 = ?{ mask 2 | -> mask; }:{
+                k 12 = ?{
+                    mask st st cur 2 :nget :scan_bc | -> mask;
+                    mask st st cur 3 :nget :scan_bc | -> mask;
+                }:{ 0 :drop; };
+            };
+        };
+        st cur 7 :nget -> cur;
+    };
+    mask;
+};
+
+:lower_bc_blk<st:word head:word brk_sp:word cnt_sp:word> -> word {
+    // Rewrite break/continue in stmt list `head` for innermost loop
+    [out::0];
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [nx::st cur 7 :nget];
+        st cur 7 0 :nset;
+        [k::st cur 0 :nget];
+        k 18 = brk_sp 0 != :and ?{
+            // break -> brk = 1; [cnt = 1;]
+            [a1::st 11 brk_sp st 30 1 0 0 0 :nnew 0 0 :nnew];
+            st out a1 :nadd -> out;
+            cnt_sp 0 != ?{
+                [a2::st 11 cnt_sp st 30 1 0 0 0 :nnew 0 0 :nnew];
+                st out a2 :nadd -> out;
+            }:{ 0 :drop; };
+            :break;
+        }:{
+        k 19 = cnt_sp 0 != :and ?{
+            // continue -> cnt = 1;
+            [a3::st 11 cnt_sp st 30 1 0 0 0 :nnew 0 0 :nnew];
+            st out a3 :nadd -> out;
+            :break;
+        }:{
+        k 12 = ?{
+            [sub_m::st st cur 2 :nget :scan_bc st st cur 3 :nget :scan_bc |];
+            [nt::st st cur 2 :nget brk_sp cnt_sp :lower_bc_blk];
+            [ne::st st cur 3 :nget brk_sp cnt_sp :lower_bc_blk];
+            st cur 2 nt :nset;
+            st cur 3 ne :nset;
+            st out cur :nadd -> out;
+            sub_m 0 != nx 0 != :and brk_sp 0 != cnt_sp 0 != :or :and ?{
+                // Guard remainder of block with !(brk || cnt)
+                [rest::st nx brk_sp cnt_sp :lower_bc_blk];
+                [gcond::0];
+                brk_sp 0 != cnt_sp 0 != :and ?{
+                    [c1::st 34 11 st 33 brk_sp 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew];
+                    [c2::st 34 11 st 33 cnt_sp 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew];
+                    st 34 17 c1 c2 0 :nnew -> gcond;
+                }:{
+                    brk_sp 0 != ?{
+                        st 34 11 st 33 brk_sp 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew -> gcond;
+                    }:{
+                        st 34 11 st 33 cnt_sp 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew -> gcond;
+                    };
+                };
+                [gif::st 12 gcond rest 0 0 :nnew];
+                st out gif :nadd -> out;
+                :break;
+            }:{ 0 :drop; };
+        }:{
+        k 13 = ?{
+            // While loop: lower inner break/continue with fresh flags
+            [lm::st st cur 2 :nget :scan_bc];
+            lm 0 = ?{
+                [nb::st st cur 2 :nget 0 0 :lower_bc_blk];
+                st cur 2 nb :nset;
+                st out cur :nadd -> out;
+            }:{
+                [nb_sp::0];
+                [nc_sp::0];
+                lm 1 & 0 != ?{
+                    st "_jbrk_" :fresh_var -> nb_sp;
+                    [ld::st 10 nb_sp st 30 0 0 0 0 :nnew 1 0 :nnew];
+                    st out ld :nadd -> out;
+                    [ocond::st cur 1 :nget];
+                    [bc::st 34 11 st 33 nb_sp 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew];
+                    st cur 1 st 34 17 bc ocond 0 :nnew :nset;
+                }:{ 0 :drop; };
+                lm 2 & 0 != ?{
+                    st "_jcnt_" :fresh_var -> nc_sp;
+                }:{ 0 :drop; };
+                [lb::st st cur 2 :nget nb_sp nc_sp :lower_bc_blk];
+                nc_sp 0 != ?{
+                    [cd::st 10 nc_sp st 30 0 0 0 0 :nnew 1 0 :nnew];
+                    st cd lb :nadd -> lb;
+                }:{ 0 :drop; };
+                st cur 2 lb :nset;
+                st out cur :nadd -> out;
+            };
+        }:{
+        k 14 = ?{
+            // ForRange loop
+            [lm::st st cur 5 :nget :scan_bc];
+            lm 0 = ?{
+                [nb::st st cur 5 :nget 0 0 :lower_bc_blk];
+                st cur 5 nb :nset;
+                st out cur :nadd -> out;
+            }:{
+                [nb_sp::0];
+                [nc_sp::0];
+                lm 1 & 0 != ?{
+                    st "_jbrk_" :fresh_var -> nb_sp;
+                    [ld::st 10 nb_sp st 30 0 0 0 0 :nnew 1 0 :nnew];
+                    st out ld :nadd -> out;
+                }:{ 0 :drop; };
+                lm 2 & 0 != ?{
+                    st "_jcnt_" :fresh_var -> nc_sp;
+                }:{ 0 :drop; };
+                [lb::st st cur 5 :nget nb_sp nc_sp :lower_bc_blk];
+                nc_sp 0 != ?{
+                    [cd::st 10 nc_sp st 30 0 0 0 0 :nnew 1 0 :nnew];
+                    st cd lb :nadd -> lb;
+                }:{ 0 :drop; };
+                nb_sp 0 != ?{
+                    [gc::st 34 11 st 33 nb_sp 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew];
+                    st 12 gc lb 0 0 :nnew -> lb;
+                }:{ 0 :drop; };
+                st cur 5 lb :nset;
+                st out cur :nadd -> out;
+            };
+        }:{
+            st out cur :nadd -> out;
+        }; }; }; }; };
+        nx -> cur;
+    };
+    out;
+};
+
+// --- Ternary Expression Hoisting (prevents .jds stack wipe & enables .jjs WASM) ---
+
+:hoist_expr<st:word expr:word> -> word {
+    expr 0 = ?{ 0 :return; }:{ 0 :drop; };
+    [k::st expr 0 :nget];
+    k 37 = ?{
+        [c::st st expr 1 :nget :hoist_expr];
+        [tv::st "_t_" :fresh_var];
+        [saved::st 480 :r64];
+        st saved st 10 tv st 30 0 0 0 0 :nnew 1 0 :nnew :nadd -> saved;
+        // Hoist then branch into its own pre list
+        st 480 0 :w64;
+        [te::st st expr 2 :nget :hoist_expr];
+        [tb::st st 480 :r64 st 11 tv te 0 0 :nnew :nadd];
+        // Hoist else branch into its own pre list
+        st 480 0 :w64;
+        [ee::st st expr 3 :nget :hoist_expr];
+        [eb::st st 480 :r64 st 11 tv ee 0 0 :nnew :nadd];
+        // Append if/else to saved pre list
+        st 480 st saved st 12 c tb eb 0 :nnew :nadd :w64;
+        st 33 tv 0 0 0 :nnew :return;
+    }:{ 0 :drop; };
+    k 34 = ?{
+        [nl::st st expr 2 :nget :hoist_expr];
+        [nr::st st expr 3 :nget :hoist_expr];
+        st expr 2 nl :nset;
+        st expr 3 nr :nset;
+        expr :return;
+    }:{ 0 :drop; };
+    k 35 = ?{
+        [ns::st st expr 2 :nget :hoist_expr];
+        st expr 2 ns :nset;
+        expr :return;
+    }:{ 0 :drop; };
+    k 36 = ?{
+        [a::st expr 2 :nget];
+        [nh::0];
+        256 #{
+            a 0 = ?{ :break; }:{ 0 :drop; };
+            [nx::st a 7 :nget];
+            st a 7 0 :nset;
+            [ha::st a :hoist_expr];
+            st nh ha :nadd -> nh;
+            nx -> a;
+        };
+        st expr 2 nh :nset;
+        expr :return;
+    }:{ 0 :drop; };
+    expr;
+};
+
+:hoist_stmts<st:word head:word> -> word {
+    [out::0];
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [nx::st cur 7 :nget];
+        st cur 7 0 :nset;
+        [k::st cur 0 :nget];
+        st 480 0 :w64;
+        k 10 = k 11 = :or ?{
+            [ne::st st cur 2 :nget :hoist_expr];
+            st cur 2 ne :nset;
+            [pre::st 480 :r64];
+            pre 0 != ?{ st out pre :nadd -> out; }:{ 0 :drop; };
+            st out cur :nadd -> out;
+        }:{
+        k 15 = k 16 = :or k 17 = :or ?{
+            [ne::st st cur 1 :nget :hoist_expr];
+            st cur 1 ne :nset;
+            [pre::st 480 :r64];
+            pre 0 != ?{ st out pre :nadd -> out; }:{ 0 :drop; };
+            st out cur :nadd -> out;
+        }:{
+        k 12 = ?{
+            [nc::st st cur 1 :nget :hoist_expr];
+            st cur 1 nc :nset;
+            [pre::st 480 :r64];
+            pre 0 != ?{ st out pre :nadd -> out; }:{ 0 :drop; };
+            [nt::st st cur 2 :nget :hoist_stmts];
+            [ne::st st cur 3 :nget :hoist_stmts];
+            st cur 2 nt :nset;
+            st cur 3 ne :nset;
+            st out cur :nadd -> out;
+        }:{
+        k 13 = ?{
+            [nb::st st cur 2 :nget :hoist_stmts];
+            st cur 2 nb :nset;
+            st out cur :nadd -> out;
+        }:{
+        k 14 = ?{
+            [nb::st st cur 5 :nget :hoist_stmts];
+            st cur 5 nb :nset;
+            st out cur :nadd -> out;
+        }:{
+            st out cur :nadd -> out;
+        }; }; }; }; };
+        nx -> cur;
+    };
+    out;
+};
+
+// --- Runtime Math Helper Injector (abs, min, max, pow, isqrt) ---
+
+:inject_helpers<st:word funcs:word> -> word {
+    [hf::st 208 :r64];
+    [res::0];
+    // bit0: __jud_abs(x)
+    hf 1 & 0 != ?{
+        [px::st "_x" :sp_cstr];
+        [p1::st 3 px 0 0 0 :nnew];
+        [cond::st 34 12 st 34 10 st 33 px 0 0 0 :nnew st 30 63 0 0 0 :nnew 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew];
+        [neg::st 34 2 st 30 0 0 0 0 :nnew st 33 px 0 0 0 :nnew 0 :nnew];
+        [s1::st 12 cond st 15 neg 0 0 0 :nnew 0 0 :nnew];
+        [s2::st 15 st 33 px 0 0 0 :nnew 0 0 0 :nnew];
+        st s1 s2 :nadd -> s1;
+        [fn1::st 2 st "__jud_abs" :sp_cstr p1 s1 0 :nnew];
+        st res fn1 :nadd -> res;
+    }:{ 0 :drop; };
+    // bit1: __jud_min(a, b)
+    hf 2 & 0 != ?{
+        [pa::st "_a" :sp_cstr];
+        [pb::st "_b" :sp_cstr];
+        [ps::st st 3 pa 0 0 0 :nnew st 3 pb 0 0 0 :nnew :nadd];
+        [cond::st 34 13 st 33 pa 0 0 0 :nnew st 33 pb 0 0 0 :nnew 0 :nnew];
+        [s1::st 12 cond st 15 st 33 pa 0 0 0 :nnew 0 0 0 :nnew 0 0 :nnew];
+        [s2::st 15 st 33 pb 0 0 0 :nnew 0 0 0 :nnew];
+        st s1 s2 :nadd -> s1;
+        [fn2::st 2 st "__jud_min" :sp_cstr ps s1 0 :nnew];
+        st res fn2 :nadd -> res;
+    }:{ 0 :drop; };
+    // bit2: __jud_max(a, b)
+    hf 4 & 0 != ?{
+        [pa::st "_a" :sp_cstr];
+        [pb::st "_b" :sp_cstr];
+        [ps::st st 3 pa 0 0 0 :nnew st 3 pb 0 0 0 :nnew :nadd];
+        [cond::st 34 15 st 33 pa 0 0 0 :nnew st 33 pb 0 0 0 :nnew 0 :nnew];
+        [s1::st 12 cond st 15 st 33 pa 0 0 0 :nnew 0 0 0 :nnew 0 0 :nnew];
+        [s2::st 15 st 33 pb 0 0 0 :nnew 0 0 0 :nnew];
+        st s1 s2 :nadd -> s1;
+        [fn3::st 2 st "__jud_max" :sp_cstr ps s1 0 :nnew];
+        st res fn3 :nadd -> res;
+    }:{ 0 :drop; };
+    // bit3: __jud_pow(base, exp)
+    hf 8 & 0 != ?{
+        [pa::st "_b" :sp_cstr];
+        [pb::st "_e" :sp_cstr];
+        [pr::st "_r" :sp_cstr];
+        [ps::st st 3 pa 0 0 0 :nnew st 3 pb 0 0 0 :nnew :nadd];
+        [b::st 10 pr st 30 1 0 0 0 :nnew 1 0 :nnew];
+        [b2::st 10 st "_k" :sp_cstr st 33 pb 0 0 0 :nnew 1 0 :nnew];
+        st b b2 :nadd -> b;
+        [pk::st "_k" :sp_cstr];
+        [wb::st 11 pr st 34 3 st 33 pr 0 0 0 :nnew st 33 pa 0 0 0 :nnew 0 :nnew 0 0 :nnew];
+        [wb2::st 11 pk st 34 2 st 33 pk 0 0 0 :nnew st 30 1 0 0 0 :nnew 0 :nnew 0 0 :nnew];
+        st wb wb2 :nadd -> wb;
+        [wl::st 13 st 34 15 st 33 pk 0 0 0 :nnew st 30 0 0 0 0 :nnew 0 :nnew wb 64 0 :nnew];
+        st b wl :nadd -> b;
+        st b st 15 st 33 pr 0 0 0 :nnew 0 0 0 :nnew :nadd -> b;
+        [fn4::st 2 st "__jud_pow" :sp_cstr ps b 0 :nnew];
+        st res fn4 :nadd -> res;
+    }:{ 0 :drop; };
+    // bit4: __jud_isqrt(n)
+    hf 16 & 0 != ?{
+        [pn::st "_n" :sp_cstr];
+        [px::st "_x" :sp_cstr];
+        [p1::st 3 pn 0 0 0 :nnew];
+        [b::st 10 px st 30 0 0 0 0 :nnew 1 0 :nnew];
+        [xp1::st 34 1 st 33 px 0 0 0 :nnew st 30 1 0 0 0 :nnew 0 :nnew];
+        [sq::st 34 3 xp1 st 34 1 st 33 px 0 0 0 :nnew st 30 1 0 0 0 :nnew 0 :nnew 0 :nnew];
+        [wcond::st 34 14 sq st 33 pn 0 0 0 :nnew 0 :nnew];
+        [wbody::st 11 px st 34 1 st 33 px 0 0 0 :nnew st 30 1 0 0 0 :nnew 0 :nnew 0 0 :nnew];
+        st b st 13 wcond wbody 65535 0 :nnew :nadd -> b;
+        st b st 15 st 33 px 0 0 0 :nnew 0 0 0 :nnew :nadd -> b;
+        [fn5::st 2 st "__jud_isqrt" :sp_cstr p1 b 0 :nnew];
+        st res fn5 :nadd -> res;
+    }:{ 0 :drop; };
+    // Lower break/continue and hoist ternary expressions in all user functions
+    [cur::funcs];
+    20000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [nb::st st cur 3 :nget 0 0 :lower_bc_blk];
+        st nb :hoist_stmts -> nb;
+        st cur 3 nb :nset;
+        st cur 7 :nget -> cur;
+    };
+    st res funcs :nadd;
+};
+
+// --- Cross-Platform Dynamic FFI I/O & Native CLI Parsing ---
+
+:io_init<st:word> -> word {
+    [lib::"libc.so.6" :ffi_open];
+    lib 0 = ?{ "libSystem.B.dylib" :ffi_open -> lib; }:{ 0 :drop; };
+    lib 0 = ?{ "ucrtbase.dll" :ffi_open -> lib; }:{ 0 :drop; };
+    lib 0 = ?{ "msvcrt.dll" :ffi_open -> lib; }:{ 0 :drop; };
+    lib 0 = ?{ 0 :return; }:{ 0 :drop; };
+    st 256 lib :w64;
+    st 264 lib "fopen" :ffi_sym :w64;
+    st 272 lib "fread" :ffi_sym :w64;
+    st 280 lib "fwrite" :ffi_sym :w64;
+    st 288 lib "fclose" :ffi_sym :w64;
+    st 296 lib "read" :ffi_sym :w64;
+    st 304 lib "write" :ffi_sym :w64;
+    st 312 lib "getchar" :ffi_sym :w64;
+    st 320 lib "putchar" :ffi_sym :w64;
+    st 328 lib "getenv" :ffi_sym :w64;
+    st 336 lib "strlen" :ffi_sym :w64;
+    st 344 lib "memcpy" :ffi_sym :w64;
+    st 352 lib "memcmp" :ffi_sym :w64;
+    st 360 lib "mkdir" :ffi_sym :w64;
+
+    // Allocate arenas (with generous tail padding for 8-byte ffi_buf reads)
+    st 0 2097168 :ffi_buf_alloc :w64;    // src_buf 2MB
+    st 16 4194320 :ffi_buf_alloc :w64;   // tok_buf 4MB
+    [ob::4194320 :ffi_buf_alloc];
+    st 40 ob :w64;                       // out_buf 4MB
+    st 464 ob :w64;                      // active_out_b = out_buf
+    st 472 0 :w64;
+    st 72 4194320 :ffi_buf_alloc :w64;   // ast_buf 4MB
+    st 80 1 :w64;                        // ast_cnt = 1 (0 is nil)
+    st 88 2097168 :ffi_buf_alloc :w64;   // str_buf 2MB
+    st 96 1 :w64;                        // str_len = 1 (0 is nil)
+    st 104 1048592 :ffi_buf_alloc :w64;  // sym_buf 1MB
+    st 112 1 :w64;                       // sym_cnt = 1
+    st 120 2097168 :ffi_buf_alloc :w64;  // tmp_buf 2MB
+    st 168 524304 :ffi_buf_alloc :w64;   // css_buf 512KB
+    st 432 2097168 :ffi_buf_alloc :w64;  // extra_buf 2MB
+    st 144 8080 :w64;                    // default http_port
+    st 192 65535 :w64;                   // default loop_bound
+    1;
+};
+
+:io_read_file<st:word path_sp:word dst_buf:word cap:word> -> word {
+    [p::st 88 :r64 :ffi_buf_ptr path_sp 32 >> +];
+    [fp::st 264 :r64 p "rb" :ffi_call2];
+    fp 0 = ?{ 0xffffffffffffffff :return; }:{ 0 :drop; };
+    [n::st 272 :r64 dst_buf :ffi_buf_ptr 1 cap fp :ffi_call4];
+    st 288 :r64 fp :ffi_call1 :drop;
+    dst_buf n 0 :bset;
+    n;
+};
+
+:io_read_in<st:word> -> word {
+    [inp::st 216 :r64];
+    [sb::st 0 :r64];
+    inp 0 != ?{
+        [n::st inp sb 2097000 :io_read_file];
+        n 0xffffffffffffffff = ?{ 0 :return; }:{ 0 :drop; };
+        st 8 n :w64;
+        1 :return;
+    }:{ 0 :drop; };
+    // Read from stdin via POSIX read(0, ...) or fallback getchar()
+    [s_rd::st 296 :r64];
+    [tot::0];
+    s_rd 0 != ?{
+        [base::sb :ffi_buf_ptr];
+        100000 #{
+            [rem::2097000 tot -];
+            rem 0 = ?{ :break; }:{ 0 :drop; };
+            [got::s_rd 0 base tot + rem :ffi_call3];
+            got 0 = got 0x7fffffff > :or ?{ :break; }:{ 0 :drop; };
+            tot got + -> tot;
+        };
+    }:{
+        [s_gc::st 312 :r64];
+        2097000 #{
+            [c::s_gc :ffi_call0 0xffffffff &];
+            c 255 > ?{ :break; }:{ 0 :drop; };
+            sb tot c :bset;
+            tot 1 + -> tot;
+        };
+    };
+    sb tot 0 :bset;
+    st 8 tot :w64;
+    1;
+};
+
+:io_write_out<st:word path_sp:word src_buf:word len:word> -> word {
+    path_sp 0 != ?{
+        [p::st 88 :r64 :ffi_buf_ptr path_sp 32 >> +];
+        [fp::st 264 :r64 p "wb" :ffi_call2];
+        fp 0 = ?{ 0 :return; }:{ 0 :drop; };
+        len 0 > ?{
+            st 280 :r64 src_buf :ffi_buf_ptr 1 len fp :ffi_call4 :drop;
+        }:{ 0 :drop; };
+        st 288 :r64 fp :ffi_call1 :drop;
+        1 :return;
+    }:{ 0 :drop; };
+    [s_wr::st 304 :r64];
+    s_wr 0 != ?{
+        [base::src_buf :ffi_buf_ptr];
+        [sent::0];
+        100000 #{
+            sent len >= ?{ :break; }:{ 0 :drop; };
+            [n::s_wr 1 base sent + len sent - :ffi_call3];
+            n 0 = n 0x7fffffff > :or ?{ :break; }:{ 0 :drop; };
+            sent n + -> sent;
+        };
+    }:{
+        [s_pc::st 320 :r64];
+        [i::0];
+        len #{
+            s_pc src_buf i :bget :ffi_call1 :drop;
+            i 1 + -> i;
+        };
+    };
+    1;
+};
+
+:io_eprint<st:word cstr:word> -> void {
+    [s_wr::st 304 :r64];
+    s_wr 0 != ?{
+        [n::st 336 :r64 cstr :ffi_call1];
+        s_wr 2 cstr n :ffi_call3 :drop;
+    }:{ 0 :drop; };
+};
+
+:env_sp<st:word name_cstr:word> -> word {
+    [p::st 328 :r64 name_cstr :ffi_call1];
+    p 0 = ?{ 0 :return; }:{ 0 :drop; };
+    [n::st 336 :r64 p :ffi_call1];
+    n 0 = ?{ 0 :return; }:{ 0 :drop; };
+    [sb::st 88 :r64];
+    [sl::st 96 :r64];
+    st 344 :r64 sb :ffi_buf_ptr sl + p n :ffi_call3 :drop;
+    sb sl n + 0 :bset;
+    st 96 sl n + 1 + :w64;
+    sl 32 << n 0xffffffff & |;
+};
+
+:set_target_sp<st:word sp:word> -> word {
+    st sp "jds" :seqc ?{ st 56 0 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "jai" :seqc ?{ st 56 1 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "jud" :seqc ?{ st 56 2 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "j9" :seqc ?{ st 56 3 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "ghost" :seqc ?{ st 56 4 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "jjs" :seqc st sp "wasm" :seqc :or ?{ st 56 5 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "all" :seqc ?{ st 232 1 :w64; st 384 1 :w64; 1 :return; }:{ 0 :drop; };
+    0;
+};
+
+:set_lang_sp<st:word sp:word> -> word {
+    st sp "rust" :seqc st sp "rs" :seqc :or ?{ st 64 1 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "go" :seqc st sp "golang" :seqc :or ?{ st 64 2 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "python" :seqc st sp "py" :seqc :or ?{ st 64 3 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "c" :seqc ?{ st 64 4 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "cpp" :seqc st sp "c++" :seqc :or st sp "cc" :seqc :or st sp "cxx" :seqc :or ?{ st 64 5 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "java" :seqc ?{ st 64 6 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "csharp" :seqc st sp "cs" :seqc :or st sp "c#" :seqc :or ?{ st 64 7 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "typescript" :seqc st sp "ts" :seqc :or ?{ st 64 8 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "javascript" :seqc st sp "js" :seqc :or ?{ st 64 9 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "html" :seqc st sp "htm" :seqc :or ?{ st 64 10 :w64; 1 :return; }:{ 0 :drop; };
+    st sp "css" :seqc ?{ st 64 11 :w64; 1 :return; }:{ 0 :drop; };
+    0;
+};
+
+:parse_cli<st:word> -> void {
+    // 1. Apply environment defaults first (cross-platform Linux/macOS/Windows)
+    [e::st "JUDCONV_IN" :env_sp];
+    e 0 != ?{ st 216 e :w64; }:{ 0 :drop; };
+    st "JUDCONV_OUT" :env_sp -> e;
+    e 0 != ?{ st 224 e :w64; }:{ 0 :drop; };
+    st "JUDCONV_TO" :env_sp -> e;
+    e 0 != ?{ st e :set_target_sp :drop; }:{ 0 :drop; };
+    st "JUDCONV_LANG" :env_sp -> e;
+    e 0 != ?{ st e :set_lang_sp :drop; }:{ 0 :drop; };
+    st "JUDCONV_CSS" :env_sp -> e;
+    e 0 != ?{ st 160 e :w64; }:{ 0 :drop; };
+    st "JUDCONV_DOMAIN" :env_sp -> e;
+    e 0 != ?{ st 152 e :w64; }:{ 0 :drop; };
+    st "JUDCONV_PORT" :env_sp -> e;
+    e 0 != ?{ st 144 st e :sp_u64 :w64; }:{ 0 :drop; };
+    st "JUDCONV_HTML_MODE" :env_sp -> e;
+    e 0 != ?{
+        st e "gui" :seqc ?{ st 136 1 :w64; }:{
+            st e "http" :seqc ?{ st 136 2 :w64; }:{ st 136 0 :w64; };
+        };
+    }:{ 0 :drop; };
+
+    // 2. Parse native POSIX argv from /proc/self/cmdline (overrides env vars)
+    [cbuf::16384 :ffi_buf_alloc];
+    [fp::st 264 :r64 "/proc/self/cmdline" "rb" :ffi_call2];
+    fp 0 = ?{
+        cbuf :ffi_buf_free :drop;
+        :return;
+    }:{ 0 :drop; };
+    [clen::st 272 :r64 cbuf :ffi_buf_ptr 1 16300 fp :ffi_call4];
+    st 288 :r64 fp :ffi_call1 :drop;
+
+    // Split NUL-separated arguments (skip argv[0])
+    [pos::0];
+    [argc::0];
+    [expect::0]; // 1=-o, 2=--to, 3=--lang, 4=--css, 5=--html-mode, 6=--port, 7=--fir-domain
+    1024 #{
+        pos clen >= ?{ :break; }:{ 0 :drop; };
+        [start::pos];
+        16384 #{
+            pos clen >= ?{ :break; }:{ 0 :drop; };
+            cbuf pos :bget 0 = ?{ :break; }:{ 0 :drop; };
+            pos 1 + -> pos;
+        };
+        [alen::pos start -];
+        pos 1 + -> pos;
+        argc 0 = ?{
+            argc 1 + -> argc;
+            :continue;
+        }:{ 0 :drop; };
+        argc 1 + -> argc;
+        alen 0 = ?{ :continue; }:{ 0 :drop; };
+        [arg::st cbuf start alen :sp_buf];
+        expect 1 = ?{ st 224 arg :w64; 0 -> expect; :continue; }:{ 0 :drop; };
+        expect 2 = ?{ st arg :set_target_sp :drop; 0 -> expect; :continue; }:{ 0 :drop; };
+        expect 3 = ?{ st arg :set_lang_sp :drop; 0 -> expect; :continue; }:{ 0 :drop; };
+        expect 4 = ?{ st 160 arg :w64; 0 -> expect; :continue; }:{ 0 :drop; };
+        expect 5 = ?{
+            st arg "gui" :seqc ?{ st 136 1 :w64; }:{
+                st arg "http" :seqc ?{ st 136 2 :w64; }:{ st 136 0 :w64; };
+            };
+            0 -> expect;
+            :continue;
+        }:{ 0 :drop; };
+        expect 6 = ?{ st 144 st arg :sp_u64 :w64; 0 -> expect; :continue; }:{ 0 :drop; };
+        expect 7 = ?{ st 152 arg :w64; 0 -> expect; :continue; }:{ 0 :drop; };
+
+        st arg "-o" :seqc st arg "--out" :seqc :or ?{ 1 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--to" :seqc st arg "-t" :seqc :or ?{ 2 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--lang" :seqc st arg "-l" :seqc :or ?{ 3 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--css" :seqc ?{ 4 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--html-mode" :seqc ?{ 5 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--port" :seqc ?{ 6 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--fir-domain" :seqc ?{ 7 -> expect; :continue; }:{ 0 :drop; };
+        st arg "--report" :seqc ?{ st 240 1 :w64; :continue; }:{ 0 :drop; };
+        st arg "-h" :seqc st arg "--help" :seqc :or ?{ st 424 1 :w64; :continue; }:{ 0 :drop; };
+        st arg "-V" :seqc st arg "--version" :seqc :or ?{ st 424 2 :w64; :continue; }:{ 0 :drop; };
+        // Positional input file
+        st 216 :r64 0 = ?{ st 216 arg :w64; }:{ 0 :drop; };
+    };
+    cbuf :ffi_buf_free :drop;
+};
