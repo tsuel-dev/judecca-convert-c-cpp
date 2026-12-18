@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "judecca-convert-c-cpp"
+version = "0.1.0"
+description = "Zero-dependency transpiler converting C, C++ into Judecca FIR (all 5 tiers + WASM .jjs)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "tsuel-dev" }]
+requires-python = ">=3.9"
+keywords = ["judecca", "judecca-fir", "transpiler", "compiler", "converter", "wasm", "c", "cpp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Compilers",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/tsuel-dev/judecca-convert-c-cpp"
+Issues = "https://github.com/tsuel-dev/judecca-convert-c-cpp/issues"
+
+[project.scripts]
+judconv-c-cpp = "judecca_convert_c_cpp.cli:main"
+judecca-convert-c-cpp = "judecca_convert_c_cpp.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["judecca_convert_c_cpp*"]

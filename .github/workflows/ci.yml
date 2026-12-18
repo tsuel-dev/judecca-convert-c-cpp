@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    name: Unit tests (Python ${{ matrix.python }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.9", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+
+  e2e:
+    name: Live E2E on judeccaFIR (Linux)
+    runs-on: ubuntu-latest
+    env:
+      JUDECCA_VERSION: v1.3.2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install judeccaFIR + runtime
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jfir" && cd "$RUNNER_TEMP/jfir"
+          base="https://github.com/A2SIDE-LLC/Judecca-FIR"
+          tarball="judeccaFIR-${JUDECCA_VERSION}-linux-x86_64.tar.gz"
+          curl -fsSL -o "$tarball" "$base/releases/download/${JUDECCA_VERSION}/$tarball"
+          curl -fsSL -o SHA256SUMS.txt "$base/releases/download/${JUDECCA_VERSION}/SHA256SUMS.txt"
+          sha256sum -c SHA256SUMS.txt
+          curl -fsSL -o src.tar.gz "$base/archive/refs/tags/${JUDECCA_VERSION}.tar.gz"
+          mkdir judecca && tar -xzf src.tar.gz -C judecca --strip-components=1
+          tar -xzf "$tarball" -C judecca
+          echo "JUDECCA_BIN=$PWD/judecca/judeccaFIR" >> "$GITHUB_ENV"
+      - run: "$JUDECCA_BIN" --version
+      - run: python -m unittest discover -s tests -v
+
+  build:
+    name: Build sdist + wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
