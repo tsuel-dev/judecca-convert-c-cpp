@@ -10,3 +10,4 @@ venv/
 *.wasm
 *.exe
 out/
+split/

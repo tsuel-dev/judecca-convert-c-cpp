@@ -43,7 +43,7 @@ jobs:
           mkdir judecca && tar -xzf src.tar.gz -C judecca --strip-components=1
           tar -xzf "$tarball" -C judecca
           echo "JUDECCA_BIN=$PWD/judecca/judeccaFIR" >> "$GITHUB_ENV"
-      - run: "$JUDECCA_BIN" --version
+      - run: '"$JUDECCA_BIN" --version'
       - run: python -m unittest discover -s tests -v
 
   build:
