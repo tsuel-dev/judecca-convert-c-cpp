@@ -3,6 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"  # Weekly Monday 03:00 UTC check against latest Judecca-FIR
 
 jobs:
   unit:
@@ -31,15 +34,24 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install judeccaFIR + runtime
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          ver="$JUDECCA_VERSION"
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            latest=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN"               "https://api.github.com/repos/A2SIDE-LLC/Judecca-FIR/releases/latest"               | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])" || true)
+            if [ -n "$latest" ]; then ver="$latest"; fi
+          fi
+          echo "Testing with Judecca-FIR $ver"
           mkdir -p "$RUNNER_TEMP/jfir" && cd "$RUNNER_TEMP/jfir"
           base="https://github.com/A2SIDE-LLC/Judecca-FIR"
-          tarball="judeccaFIR-${JUDECCA_VERSION}-linux-x86_64.tar.gz"
-          curl -fsSL -o "$tarball" "$base/releases/download/${JUDECCA_VERSION}/$tarball"
-          curl -fsSL -o SHA256SUMS.txt "$base/releases/download/${JUDECCA_VERSION}/SHA256SUMS.txt"
+          tarball="judeccaFIR-${ver}-linux-x86_64.tar.gz"
+          curl -fsSL -o "$tarball" "$base/releases/download/${ver}/$tarball"
+          curl -fsSL -o SHA256SUMS.txt "$base/releases/download/${ver}/SHA256SUMS.txt"
           sha256sum -c SHA256SUMS.txt
-          curl -fsSL -o src.tar.gz "$base/archive/refs/tags/${JUDECCA_VERSION}.tar.gz"
+          curl -fsSL -o src.tar.gz "$base/archive/refs/tags/${ver}.tar.gz"
           mkdir judecca && tar -xzf src.tar.gz -C judecca --strip-components=1
           tar -xzf "$tarball" -C judecca
           echo "JUDECCA_BIN=$PWD/judecca/judeccaFIR" >> "$GITHUB_ENV"
