@@ -82,7 +82,7 @@ All CLI options also have environment-variable equivalents (works identically on
 
 ## Compiler-Accurate Lowering Details
 
-Every lowering pass is aligned with `judeccaFIR v1.3.2`'s self-hosted compiler:
+Every lowering pass is aligned with `judeccaFIR v1.4.13`'s self-hosted compiler:
 
 - **Keyword Sanitization**: Renames source identifiers colliding with Judecca reserved tokens (`step`, `word`, `max`, `drop`, `in`, `mut`, `or`, `and`, etc.) to `v_<name>`.
 - **`const` u16 Safety**: Judecca `.jds` stores `const` entries as `u16` (`0..65535`). Constants `>= 65536` are automatically inlined as 64-bit literals so values never silently truncate mod 65536.
