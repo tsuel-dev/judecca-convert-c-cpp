@@ -1,0 +1,1472 @@
+// =========================================================================
+// Judecca-Convert Pure Judecca 6-Tier Emitters (src/emitters.jud)
+// Emits: Tier 1 (.jds), Tier 2 (.jai), Tier 3 (.jud), Tier 4 (.j9),
+//        Tier 5 (Ghost), Web Tier (.jjs), and --to all batch directory.
+// =========================================================================
+
+// --- Shared operator helpers ---
+
+:op_cstr<op:word style:word> -> word {
+    // style: 0=jds/jjs, 1=jai, 2=jud
+    op 1 = ?{ "+" :return; }:{ 0 :drop; };
+    op 2 = ?{ "-" :return; }:{ 0 :drop; };
+    op 3 = ?{ "*" :return; }:{ 0 :drop; };
+    op 4 = ?{ "/" :return; }:{ 0 :drop; };
+    op 5 = ?{ "%" :return; }:{ 0 :drop; };
+    op 6 = ?{ "&" :return; }:{ 0 :drop; };
+    op 7 = ?{ "|" :return; }:{ 0 :drop; };
+    op 8 = ?{ "^" :return; }:{ 0 :drop; };
+    op 9 = ?{ "<<" :return; }:{ 0 :drop; };
+    op 10 = ?{ ">>" :return; }:{ 0 :drop; };
+    op 11 = ?{ style 2 = ?{ "=" :return; }:{ "==" :return; }; }:{ 0 :drop; };
+    op 12 = ?{ "!=" :return; }:{ 0 :drop; };
+    op 13 = ?{ "<" :return; }:{ 0 :drop; };
+    op 14 = ?{ "<=" :return; }:{ 0 :drop; };
+    op 15 = ?{ ">" :return; }:{ 0 :drop; };
+    op 16 = ?{ ">=" :return; }:{ 0 :drop; };
+    op 17 = ?{
+        style 1 = ?{ "and" :return; }:{
+            style 2 = ?{ ":and" :return; }:{ "&&" :return; };
+        };
+    }:{ 0 :drop; };
+    op 18 = ?{
+        style 1 = ?{ "or" :return; }:{
+            style 2 = ?{ ":or" :return; }:{ "||" :return; };
+        };
+    }:{ 0 :drop; };
+    "+";
+};
+
+:emit_esc_str<st:word sp:word> -> void {
+    [sb::st 88 :r64];
+    [off::sp 32 >>];
+    [len::sp 0xffffffff &];
+    st 34 :oc;
+    [i::0];
+    len #{
+        [c::sb off i + :bget];
+        c 92 = ?{ st "\\\\" :os; }:{
+        c 34 = ?{ st "\\\"" :os; }:{
+        c 10 = ?{ st "\\n" :os; }:{
+        c 13 = ?{ st "\\r" :os; }:{
+        c 9 = ?{ st "\\t" :os; }:{
+            st c :oc;
+        }; }; }; }; };
+        i 1 + -> i;
+    };
+    st 34 :oc;
+};
+
+// =========================================================================
+// Tier 1: .jds (Heaven) Emitter
+// =========================================================================
+
+:jds_expr<st:word id:word> -> void {
+    id 0 = ?{ st "0" :os; :return; }:{ 0 :drop; };
+    [k::st id 0 :nget];
+    k 30 = ?{
+        [v::st id 1 :nget];
+        st id 2 :nget 0 != ?{ st v :ohex; }:{ st v :ou64; };
+        :return;
+    }:{ 0 :drop; };
+    k 31 = ?{
+        st id 1 :nget 0 != ?{ st "true" :os; }:{ st "false" :os; };
+        :return;
+    }:{ 0 :drop; };
+    k 32 = ?{
+        st st id 1 :nget :emit_esc_str;
+        :return;
+    }:{ 0 :drop; };
+    k 33 = ?{
+        [nm::st id 1 :nget];
+        [ci::st 1 nm :sfind];
+        ci 0 != ?{
+            st ci 3 :sget 0 != ?{
+                st st ci 2 :sget :ou64;
+                :return;
+            }:{ 0 :drop; };
+        }:{ 0 :drop; };
+        st nm :osp;
+        :return;
+    }:{ 0 :drop; };
+    k 35 = ?{
+        [uop::st id 1 :nget];
+        [sub::st id 2 :nget];
+        uop 1 = ?{
+            st "(0 - (" :os;
+            st sub :jds_expr;
+            st "))" :os;
+        }:{
+        uop 2 = ?{
+            st "!(" :os;
+            st sub :jds_expr;
+            st ")" :os;
+        }:{
+            st "((" :os;
+            st sub :jds_expr;
+            st ") ^ 0xffffffffffffffff)" :os;
+        }; };
+        :return;
+    }:{ 0 :drop; };
+    k 34 = ?{
+        st "(" :os;
+        st st id 2 :nget :jds_expr;
+        st " " :os;
+        st st id 1 :nget 0 :op_cstr :os;
+        st " " :os;
+        st st id 3 :nget :jds_expr;
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    k 36 = ?{
+        st st id 1 :nget :osp;
+        st "(" :os;
+        [a::st id 2 :nget];
+        [first::1];
+        256 #{
+            a 0 = ?{ :break; }:{ 0 :drop; };
+            first 0 = ?{ st ", " :os; }:{ 0 -> first; };
+            st a :jds_expr;
+            st a 7 :nget -> a;
+        };
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    k 37 = ?{
+        st "(if " :os;
+        st st id 1 :nget :jds_expr;
+        st " { " :os;
+        st st id 2 :nget :jds_expr;
+        st " } else { " :os;
+        st st id 3 :nget :jds_expr;
+        st " })" :os;
+        :return;
+    }:{ 0 :drop; };
+    st "0" :os;
+};
+
+:jds_stmts<st:word head:word ind:word> -> void {
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [k::st cur 0 :nget];
+        k 20 = ?{
+            st ind :oind;
+            st "// " :os;
+            st st cur 1 :nget :osp;
+            st "\n" :os;
+        }:{
+        k 10 = ?{
+            st ind :oind;
+            st "let mut " :os;
+            st st cur 1 :nget :osp;
+            st ": u64 = " :os;
+            st st cur 2 :nget :jds_expr;
+            st ";\n" :os;
+        }:{
+        k 11 = ?{
+            st ind :oind;
+            st st cur 1 :nget :osp;
+            st " = " :os;
+            st st cur 2 :nget :jds_expr;
+            st ";\n" :os;
+        }:{
+        k 15 = ?{
+            st ind :oind;
+            st "return " :os;
+            st st cur 1 :nget :jds_expr;
+            st ";\n" :os;
+        }:{
+        k 16 = ?{
+            st ind :oind;
+            st "print(" :os;
+            st st cur 1 :nget :jds_expr;
+            st ");\n" :os;
+        }:{
+        k 17 = ?{
+            st ind :oind;
+            st st cur 1 :nget :jds_expr;
+            st ";\n" :os;
+        }:{
+        k 12 = ?{
+            st ind :oind;
+            st "if " :os;
+            st st cur 1 :nget :jds_expr;
+            st " {\n" :os;
+            st st cur 2 :nget ind 1 + :jds_stmts;
+            [eb::st cur 3 :nget];
+            eb 0 != ?{
+                st ind :oind;
+                st "} else {\n" :os;
+                st eb ind 1 + :jds_stmts;
+            }:{ 0 :drop; };
+            st ind :oind;
+            st "}\n" :os;
+        }:{
+        k 13 = ?{
+            [lim::st cur 3 :nget];
+            lim 0 = ?{ st 192 :r64 -> lim; }:{ 0 :drop; };
+            lim 65535 > ?{ 65535 -> lim; }:{ 0 :drop; };
+            st ind :oind;
+            st "while " :os;
+            st st cur 1 :nget :jds_expr;
+            st " max " :os;
+            st lim :ou64;
+            st " {\n" :os;
+            st st cur 2 :nget ind 1 + :jds_stmts;
+            st ind :oind;
+            st "}\n" :os;
+        }:{
+        k 14 = ?{
+            [s_n::st cur 2 :nget];
+            [e_n::st cur 3 :nget];
+            [inc::st cur 4 :nget];
+            st s_n 0 :nget 30 = st e_n 0 :nget 30 = :and ?{
+                st ind :oind;
+                st "for " :os;
+                st st cur 1 :nget :osp;
+                st " in " :os;
+                st s_n :jds_expr;
+                inc 0 != ?{ st "..=" :os; }:{ st ".." :os; };
+                st e_n :jds_expr;
+                st " {\n" :os;
+                st st cur 5 :nget ind 1 + :jds_stmts;
+                st ind :oind;
+                st "}\n" :os;
+            }:{
+                // Dynamic bounds -> while loop
+                st ind :oind;
+                st "let mut " :os;
+                st st cur 1 :nget :osp;
+                st ": u64 = " :os;
+                st s_n :jds_expr;
+                st ";\n" :os;
+                st ind :oind;
+                st "while " :os;
+                st st cur 1 :nget :osp;
+                inc 0 != ?{ st " <= " :os; }:{ st " < " :os; };
+                st e_n :jds_expr;
+                st " max 65535 {\n" :os;
+                st st cur 5 :nget ind 1 + :jds_stmts;
+                st ind 1 + :oind;
+                st st cur 1 :nget :osp;
+                st " = " :os;
+                st st cur 1 :nget :osp;
+                st " + 1;\n" :os;
+                st ind :oind;
+                st "}\n" :os;
+            };
+        }:{ 0 :drop; }; }; }; }; }; }; }; }; };
+        st cur 7 :nget -> cur;
+    };
+};
+
+:jds_emit_prog<st:word> -> void {
+    st "word u64;\n\n// Converted by judecca-convert (Pure Judecca Tier 1 .jds)\n\n" :os;
+    [c::st 368 :r64];
+    [has_c::0];
+    10000 #{
+        c 0 = ?{ :break; }:{ 0 :drop; };
+        [v::st c 2 :nget];
+        v 65536 < ?{
+            st "const " :os;
+            st st c 1 :nget :osp;
+            st " = " :os;
+            st v :ou64;
+            st ";\n" :os;
+            1 -> has_c;
+        }:{ 0 :drop; };
+        st c 7 :nget -> c;
+    };
+    has_c 0 != ?{ st "\n" :os; }:{ 0 :drop; };
+    [fn::st 376 :r64];
+    10000 #{
+        fn 0 = ?{ :break; }:{ 0 :drop; };
+        st "fn " :os;
+        st st fn 1 :nget :osp;
+        st "(" :os;
+        [p::st fn 2 :nget];
+        [first::1];
+        64 #{
+            p 0 = ?{ :break; }:{ 0 :drop; };
+            first 0 = ?{ st ", " :os; }:{ 0 -> first; };
+            st st p 1 :nget :osp;
+            st ": u64" :os;
+            st p 7 :nget -> p;
+        };
+        st ") -> u64 {\n" :os;
+        st st fn 3 :nget 1 :jds_stmts;
+        st "}\n\n" :os;
+        st fn 7 :nget -> fn;
+    };
+};
+
+// =========================================================================
+// Tier 2: .jai (Purgatory S-Expression) Emitter
+// =========================================================================
+
+:jai_has_ret<st:word head:word> -> word {
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [k::st cur 0 :nget];
+        k 15 = ?{ 1 :return; }:{ 0 :drop; };
+        k 12 = ?{
+            st st cur 2 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+            st st cur 3 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+        }:{ 0 :drop; };
+        k 13 = ?{
+            st st cur 2 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+        }:{ 0 :drop; };
+        k 14 = ?{
+            st st cur 5 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+        }:{ 0 :drop; };
+        st cur 7 :nget -> cur;
+    };
+    0;
+};
+
+:jai_needs_guard<st:word head:word is_tail:word> -> word {
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [nx::st cur 7 :nget];
+        // Skip trailing comments when determining tailness
+        [real_nx::nx];
+        2000 #{
+            real_nx 0 = ?{ :break; }:{ 0 :drop; };
+            st real_nx 0 :nget 20 != ?{ :break; }:{ 0 :drop; };
+            st real_nx 7 :nget -> real_nx;
+        };
+        [last::is_tail real_nx 0 = :and];
+        [k::st cur 0 :nget];
+        k 15 = ?{
+            last 0 = ?{ 1 :return; }:{ 0 :drop; };
+        }:{
+        k 12 = ?{
+            last st cur 3 :nget 0 != :and ?{
+                st st cur 2 :nget 1 :jai_needs_guard 0 != ?{ 1 :return; }:{ 0 :drop; };
+                st st cur 3 :nget 1 :jai_needs_guard 0 != ?{ 1 :return; }:{ 0 :drop; };
+            }:{
+                st st cur 2 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+                st st cur 3 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+            };
+        }:{
+        k 13 = ?{
+            st st cur 2 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+        }:{
+        k 14 = ?{
+            st st cur 5 :nget :jai_has_ret 0 != ?{ 1 :return; }:{ 0 :drop; };
+        }:{ 0 :drop; }; }; }; };
+        nx -> cur;
+    };
+    0;
+};
+
+:jai_expr<st:word id:word> -> void {
+    id 0 = ?{ st "0" :os; :return; }:{ 0 :drop; };
+    [k::st id 0 :nget];
+    k 30 = ?{ st st id 1 :nget :ou64; :return; }:{ 0 :drop; };
+    k 31 = ?{ st id 1 :nget 0 != ?{ st "true" :os; }:{ st "false" :os; }; :return; }:{ 0 :drop; };
+    k 32 = ?{ st st id 1 :nget :emit_esc_str; :return; }:{ 0 :drop; };
+    k 33 = ?{
+        [nm::st id 1 :nget];
+        [ci::st 1 nm :sfind];
+        ci 0 != ?{
+            st ci 3 :sget 0 != ?{
+                st st ci 2 :sget :ou64;
+                :return;
+            }:{ 0 :drop; };
+        }:{ 0 :drop; };
+        st nm :osp;
+        :return;
+    }:{ 0 :drop; };
+    k 35 = ?{
+        [uop::st id 1 :nget];
+        [sub::st id 2 :nget];
+        uop 1 = ?{
+            st "(- 0 " :os;
+            st sub :jai_expr;
+            st ")" :os;
+        }:{
+        uop 2 = ?{
+            st "(not " :os;
+            st sub :jai_expr;
+            st ")" :os;
+        }:{
+            st "(^ " :os;
+            st sub :jai_expr;
+            st " 18446744073709551615)" :os;
+        }; };
+        :return;
+    }:{ 0 :drop; };
+    k 34 = ?{
+        st "(" :os;
+        st st id 1 :nget 1 :op_cstr :os;
+        st " " :os;
+        st st id 2 :nget :jai_expr;
+        st " " :os;
+        st st id 3 :nget :jai_expr;
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    k 36 = ?{
+        st "(call " :os;
+        st st id 1 :nget :osp;
+        [a::st id 2 :nget];
+        256 #{
+            a 0 = ?{ :break; }:{ 0 :drop; };
+            st " " :os;
+            st a :jai_expr;
+            st a 7 :nget -> a;
+        };
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    k 37 = ?{
+        st "(if " :os;
+        st st id 1 :nget :jai_expr;
+        st " " :os;
+        st st id 2 :nget :jai_expr;
+        st " " :os;
+        st st id 3 :nget :jai_expr;
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    st "0" :os;
+};
+
+:jai_ind<st:word ind:word> -> void {
+    ind #{ st "  " :os; };
+};
+
+:jai_stmts<st:word head:word ind:word grd:word> -> void {
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [nx::st cur 7 :nget];
+        [k::st cur 0 :nget];
+        k 20 = ?{
+            nx -> cur;
+            :continue;
+        }:{ 0 :drop; };
+        k 10 = ?{
+            st ind :jai_ind;
+            st "(let " :os;
+            st st cur 1 :nget :osp;
+            st " " :os;
+            st st cur 2 :nget :jai_expr;
+            st ")\n" :os;
+        }:{
+        k 11 = ?{
+            st ind :jai_ind;
+            st "(set " :os;
+            st st cur 1 :nget :osp;
+            st " " :os;
+            st st cur 2 :nget :jai_expr;
+            st ")\n" :os;
+        }:{
+        k 15 = ?{
+            grd 0 != ?{
+                st ind :jai_ind;
+                st "(set _jret " :os;
+                st st cur 1 :nget :jai_expr;
+                st ")\n" :os;
+                st ind :jai_ind;
+                st "(set _jdone 1)\n" :os;
+                :break;
+            }:{
+                st ind :jai_ind;
+                st "(return " :os;
+                st st cur 1 :nget :jai_expr;
+                st ")\n" :os;
+            };
+        }:{
+        k 16 = ?{
+            st ind :jai_ind;
+            st "(print " :os;
+            st st cur 1 :nget :jai_expr;
+            st ")\n" :os;
+        }:{
+        k 17 = ?{
+            st ind :jai_ind;
+            st "(drop " :os;
+            st st cur 1 :nget :jai_expr;
+            st ")\n" :os;
+        }:{
+        k 12 = ?{
+            [hr::0];
+            grd 0 != ?{
+                st st cur 2 :nget :jai_has_ret st st cur 3 :nget :jai_has_ret | -> hr;
+            }:{ 0 :drop; };
+            st ind :jai_ind;
+            st "(if " :os;
+            st st cur 1 :nget :jai_expr;
+            st "\n" :os;
+            st ind 1 + :jai_ind;
+            st "(then\n" :os;
+            st st cur 2 :nget ind 2 + grd :jai_stmts;
+            st ind 1 + :jai_ind;
+            st ")\n" :os;
+            [eb::st cur 3 :nget];
+            eb 0 != ?{
+                st ind 1 + :jai_ind;
+                st "(else\n" :os;
+                st eb ind 2 + grd :jai_stmts;
+                st ind 1 + :jai_ind;
+                st ")\n" :os;
+            }:{ 0 :drop; };
+            st ind :jai_ind;
+            st ")\n" :os;
+            hr 0 != nx 0 != :and ?{
+                st ind :jai_ind;
+                st "(if (== _jdone 0)\n" :os;
+                st ind 1 + :jai_ind;
+                st "(then\n" :os;
+                st nx ind 2 + grd :jai_stmts;
+                st ind 1 + :jai_ind;
+                st ")\n" :os;
+                st ind :jai_ind;
+                st ")\n" :os;
+                :break;
+            }:{ 0 :drop; };
+        }:{
+        k 13 = ?{
+            [lim::st cur 3 :nget];
+            lim 0 = ?{ st 192 :r64 -> lim; }:{ 0 :drop; };
+            lim 65535 > ?{ 65535 -> lim; }:{ 0 :drop; };
+            [hr::0];
+            grd 0 != ?{ st st cur 2 :nget :jai_has_ret -> hr; }:{ 0 :drop; };
+            st ind :jai_ind;
+            grd 0 != ?{
+                st "(while (and (== _jdone 0) " :os;
+                st st cur 1 :nget :jai_expr;
+                st ") max " :os;
+            }:{
+                st "(while " :os;
+                st st cur 1 :nget :jai_expr;
+                st " max " :os;
+            };
+            st lim :ou64;
+            st "\n" :os;
+            st st cur 2 :nget ind 1 + grd :jai_stmts;
+            st ind :jai_ind;
+            st ")\n" :os;
+            hr 0 != nx 0 != :and ?{
+                st ind :jai_ind;
+                st "(if (== _jdone 0)\n" :os;
+                st ind 1 + :jai_ind;
+                st "(then\n" :os;
+                st nx ind 2 + grd :jai_stmts;
+                st ind 1 + :jai_ind;
+                st ")\n" :os;
+                st ind :jai_ind;
+                st ")\n" :os;
+                :break;
+            }:{ 0 :drop; };
+        }:{
+        k 14 = ?{
+            [s_n::st cur 2 :nget];
+            [e_n::st cur 3 :nget];
+            [inc::st cur 4 :nget];
+            [hr::0];
+            grd 0 != ?{ st st cur 5 :nget :jai_has_ret -> hr; }:{ 0 :drop; };
+            st s_n 0 :nget 30 = st e_n 0 :nget 30 = :and ?{
+                [ev::st e_n 1 :nget];
+                inc 0 != ?{ ev 1 + -> ev; }:{ 0 :drop; };
+                st ind :jai_ind;
+                st "(for " :os;
+                st st cur 1 :nget :osp;
+                st " " :os;
+                st st s_n 1 :nget :ou64;
+                st " " :os;
+                st ev :ou64;
+                st "\n" :os;
+                hr 0 != ?{
+                    st ind 1 + :jai_ind;
+                    st "(if (== _jdone 0)\n" :os;
+                    st ind 2 + :jai_ind;
+                    st "(then\n" :os;
+                    st st cur 5 :nget ind 3 + grd :jai_stmts;
+                    st ind 2 + :jai_ind;
+                    st ")\n" :os;
+                    st ind 1 + :jai_ind;
+                    st ")\n" :os;
+                }:{
+                    st st cur 5 :nget ind 1 + grd :jai_stmts;
+                };
+                st ind :jai_ind;
+                st ")\n" :os;
+            }:{
+                st ind :jai_ind;
+                st "(let " :os;
+                st st cur 1 :nget :osp;
+                st " " :os;
+                st s_n :jai_expr;
+                st ")\n" :os;
+                st ind :jai_ind;
+                grd 0 != ?{ st "(while (and (== _jdone 0) (" :os; }:{ st "(while (" :os; };
+                inc 0 != ?{ st "<= " :os; }:{ st "< " :os; };
+                st st cur 1 :nget :osp;
+                st " " :os;
+                st e_n :jai_expr;
+                grd 0 != ?{ st ")) max 65535\n" :os; }:{ st ") max 65535\n" :os; };
+                st st cur 5 :nget ind 1 + grd :jai_stmts;
+                st ind 1 + :jai_ind;
+                st "(set " :os;
+                st st cur 1 :nget :osp;
+                st " (+ " :os;
+                st st cur 1 :nget :osp;
+                st " 1))\n" :os;
+                st ind :jai_ind;
+                st ")\n" :os;
+            };
+            hr 0 != nx 0 != :and ?{
+                st ind :jai_ind;
+                st "(if (== _jdone 0)\n" :os;
+                st ind 1 + :jai_ind;
+                st "(then\n" :os;
+                st nx ind 2 + grd :jai_stmts;
+                st ind 1 + :jai_ind;
+                st ")\n" :os;
+                st ind :jai_ind;
+                st ")\n" :os;
+                :break;
+            }:{ 0 :drop; };
+        }:{ 0 :drop; }; }; }; }; }; }; }; };
+        nx -> cur;
+    };
+};
+
+:jai_emit_prog<st:word> -> void {
+    st "(judecca-ai 1\n  (word u64)\n" :os;
+    [c::st 368 :r64];
+    10000 #{
+        c 0 = ?{ :break; }:{ 0 :drop; };
+        [v::st c 2 :nget];
+        v 65536 < ?{
+            st "  (const " :os;
+            st st c 1 :nget :osp;
+            st " " :os;
+            st v :ou64;
+            st ")\n" :os;
+        }:{ 0 :drop; };
+        st c 7 :nget -> c;
+    };
+    [fn::st 376 :r64];
+    10000 #{
+        fn 0 = ?{ :break; }:{ 0 :drop; };
+        st "  (fn " :os;
+        st st fn 1 :nget :osp;
+        st " (" :os;
+        [p::st fn 2 :nget];
+        [first::1];
+        64 #{
+            p 0 = ?{ :break; }:{ 0 :drop; };
+            first 0 = ?{ st " " :os; }:{ 0 -> first; };
+            st "(" :os;
+            st st p 1 :nget :osp;
+            st " word)" :os;
+            st p 7 :nget -> p;
+        };
+        st ") -> word\n" :os;
+        [body::st fn 3 :nget];
+        [grd::st body 1 :jai_needs_guard];
+        grd 0 != ?{
+            st "    (let _jret 0)\n    (let _jdone 0)\n" :os;
+            st body 2 1 :jai_stmts;
+            st "    (return _jret)\n" :os;
+        }:{
+            st body 2 0 :jai_stmts;
+        };
+        st "  )\n" :os;
+        st fn 7 :nget -> fn;
+    };
+    st ")\n" :os;
+};
+
+// =========================================================================
+// Tier 3: .jud (Core Stack IR) Emitter
+// =========================================================================
+
+:jud_hc_emit<st:word sp:word> -> word {
+    // Returns 1 if sp is a stdlib hostcall and emits $hc<id,argc>
+    st sp "gui_open" :seqc ?{ st "$hc<1,2>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_clear" :seqc ?{ st "$hc<2,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_rect" :seqc ?{ st "$hc<3,5>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_pixel" :seqc ?{ st "$hc<4,3>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_num" :seqc ?{ st "$hc<5,4>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_present" :seqc ?{ st "$hc<6,0>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_key" :seqc ?{ st "$hc<7,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_sleep" :seqc ?{ st "$hc<8,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_close" :seqc ?{ st "$hc<9,0>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_line" :seqc ?{ st "$hc<10,5>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_ticks_ms" :seqc ?{ st "$hc<11,0>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "gui_save_ppm" :seqc ?{ st "$hc<12,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "fs_write" :seqc ?{ st "$hc<30,2>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "fs_read" :seqc ?{ st "$hc<31,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "fs_exists" :seqc ?{ st "$hc<32,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "fs_size" :seqc ?{ st "$hc<33,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "http_listen" :seqc ?{ st "$hc<60,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "http_server_port" :seqc ?{ st "$hc<61,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "http_accept_reply" :seqc ?{ st "$hc<62,3>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "http_get" :seqc ?{ st "$hc<63,1>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "http_post" :seqc ?{ st "$hc<64,2>" :os; 1 :return; }:{ 0 :drop; };
+    st sp "http_close" :seqc ?{ st "$hc<67,1>" :os; 1 :return; }:{ 0 :drop; };
+    0;
+};
+
+:jud_expr<st:word id:word> -> void {
+    id 0 = ?{ st "0" :os; :return; }:{ 0 :drop; };
+    [k::st id 0 :nget];
+    k 30 = ?{ st st id 1 :nget :ou64; :return; }:{ 0 :drop; };
+    k 31 = ?{ st id 1 :nget 0 != ?{ st "true" :os; }:{ st "false" :os; }; :return; }:{ 0 :drop; };
+    k 32 = ?{ st st id 1 :nget :emit_esc_str; :return; }:{ 0 :drop; };
+    k 33 = ?{
+        [nm::st id 1 :nget];
+        [ci::st 1 nm :sfind];
+        ci 0 != ?{
+            st st ci 2 :sget :ou64;
+            :return;
+        }:{ 0 :drop; };
+        st nm :osp;
+        :return;
+    }:{ 0 :drop; };
+    k 35 = ?{
+        [uop::st id 1 :nget];
+        [sub::st id 2 :nget];
+        uop 1 = ?{
+            st "0 " :os;
+            st sub :jud_expr;
+            st " -" :os;
+        }:{
+        uop 2 = ?{
+            st sub :jud_expr;
+            st " :not" :os;
+        }:{
+            st sub :jud_expr;
+            st " 0xffffffffffffffff ^" :os;
+        }; };
+        :return;
+    }:{ 0 :drop; };
+    k 34 = ?{
+        st st id 2 :nget :jud_expr;
+        st " " :os;
+        st st id 3 :nget :jud_expr;
+        st " " :os;
+        st st id 1 :nget 2 :op_cstr :os;
+        :return;
+    }:{ 0 :drop; };
+    k 36 = ?{
+        [a::st id 2 :nget];
+        256 #{
+            a 0 = ?{ :break; }:{ 0 :drop; };
+            st a :jud_expr;
+            st " " :os;
+            st a 7 :nget -> a;
+        };
+        [cn::st id 1 :nget];
+        st cn :jud_hc_emit 0 = ?{
+            st ":" :os;
+            st cn :osp;
+        }:{ 0 :drop; };
+        :return;
+    }:{ 0 :drop; };
+    k 37 = ?{
+        st st id 1 :nget :jud_expr;
+        st " ?{ " :os;
+        st st id 2 :nget :jud_expr;
+        st " }:{ " :os;
+        st st id 3 :nget :jud_expr;
+        st " }" :os;
+        :return;
+    }:{ 0 :drop; };
+    st "0" :os;
+};
+
+:jud_stmts<st:word head:word ind:word> -> void {
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [k::st cur 0 :nget];
+        k 20 = ?{
+            st cur 7 :nget -> cur;
+            :continue;
+        }:{ 0 :drop; };
+        k 10 = ?{
+            st ind :oind;
+            st "[" :os;
+            st st cur 1 :nget :osp;
+            st "::" :os;
+            st st cur 2 :nget :jud_expr;
+            st "];\n" :os;
+        }:{
+        k 11 = ?{
+            st ind :oind;
+            st st cur 2 :nget :jud_expr;
+            st " -> " :os;
+            st st cur 1 :nget :osp;
+            st ";\n" :os;
+        }:{
+        k 15 = ?{
+            st ind :oind;
+            st st cur 1 :nget :jud_expr;
+            st " :return;\n" :os;
+        }:{
+        k 16 = ?{
+            st ind :oind;
+            st st cur 1 :nget :jud_expr;
+            st " !;\n" :os;
+        }:{
+        k 17 = ?{
+            st ind :oind;
+            st st cur 1 :nget :jud_expr;
+            st " :drop;\n" :os;
+        }:{
+        k 12 = ?{
+            st ind :oind;
+            st st cur 1 :nget :jud_expr;
+            st " ?{\n" :os;
+            st st cur 2 :nget ind 1 + :jud_stmts;
+            st ind :oind;
+            st "}:{\n" :os;
+            st st cur 3 :nget ind 1 + :jud_stmts;
+            st ind :oind;
+            st "};\n" :os;
+        }:{
+        k 13 = ?{
+            [lim::st cur 3 :nget];
+            lim 0 = ?{ st 192 :r64 -> lim; }:{ 0 :drop; };
+            st ind :oind;
+            st lim :ou64;
+            st "#{\n" :os;
+            st ind 1 + :oind;
+            st st cur 1 :nget :jud_expr;
+            st " ?{\n" :os;
+            st st cur 2 :nget ind 2 + :jud_stmts;
+            st ind 1 + :oind;
+            st "}:{ :break; };\n" :os;
+            st ind :oind;
+            st "};\n" :os;
+        }:{
+        k 14 = ?{
+            [s_n::st cur 2 :nget];
+            [e_n::st cur 3 :nget];
+            [inc::st cur 4 :nget];
+            st ind :oind;
+            st "[" :os;
+            st st cur 1 :nget :osp;
+            st "::" :os;
+            st s_n :jud_expr;
+            st "];\n" :os;
+            st s_n 0 :nget 30 = st e_n 0 :nget 30 = :and ?{
+                [sv::st s_n 1 :nget];
+                [ev::st e_n 1 :nget];
+                [cnt::0];
+                inc 0 != ?{
+                    ev sv >= ?{ ev sv - 1 + -> cnt; }:{ 0 :drop; };
+                }:{
+                    ev sv > ?{ ev sv - -> cnt; }:{ 0 :drop; };
+                };
+                st ind :oind;
+                st cnt :ou64;
+                st "#{\n" :os;
+                st st cur 5 :nget ind 1 + :jud_stmts;
+                st ind 1 + :oind;
+                st st cur 1 :nget :osp;
+                st " 1 + -> " :os;
+                st st cur 1 :nget :osp;
+                st ";\n" :os;
+                st ind :oind;
+                st "};\n" :os;
+            }:{
+                st ind :oind;
+                st "65535#{\n" :os;
+                st ind 1 + :oind;
+                st st cur 1 :nget :osp;
+                st " " :os;
+                st e_n :jud_expr;
+                inc 0 != ?{ st " <= ?{\n" :os; }:{ st " < ?{\n" :os; };
+                st st cur 5 :nget ind 2 + :jud_stmts;
+                st ind 2 + :oind;
+                st st cur 1 :nget :osp;
+                st " 1 + -> " :os;
+                st st cur 1 :nget :osp;
+                st ";\n" :os;
+                st ind 1 + :oind;
+                st "}:{ :break; };\n" :os;
+                st ind :oind;
+                st "};\n" :os;
+            };
+        }:{ 0 :drop; }; }; }; }; }; }; }; };
+        st cur 7 :nget -> cur;
+    };
+};
+
+:jud_emit_prog<st:word> -> void {
+    st "%u64;\n" :os;
+    [fn::st 376 :r64];
+    10000 #{
+        fn 0 = ?{ :break; }:{ 0 :drop; };
+        st ":" :os;
+        st st fn 1 :nget :osp;
+        st "<" :os;
+        [p::st fn 2 :nget];
+        [first::1];
+        64 #{
+            p 0 = ?{ :break; }:{ 0 :drop; };
+            first 0 = ?{ st " " :os; }:{ 0 -> first; };
+            st st p 1 :nget :osp;
+            st ":word" :os;
+            st p 7 :nget -> p;
+        };
+        st "> -> word {\n" :os;
+        st st fn 3 :nget 1 :jud_stmts;
+        st "};\n" :os;
+        st fn 7 :nget -> fn;
+    };
+};
+
+// =========================================================================
+// Tier 4 (.j9 — SplitMix64 2D Boustrophedon Rune Maze) & Tier 5 (Ghost)
+// Bit-for-bit compatible with Judecca-FIR fir_surface_5tier.jud!
+// =========================================================================
+
+:j9_mask<pos:word> -> word {
+    [x::pos 0xffff & 0x9e3779b97f4a7c15 * 0x6a09e667f3bcc908 ^];
+    x x 30 >> ^ -> x;
+    x 0xbf58476d1ce4e5b9 * -> x;
+    x x 27 >> ^ -> x;
+    x 0x94d049bb133111eb * -> x;
+    x x 31 >> ^ 255 &;
+};
+
+:ou3<st:word b0:word b1:word b2:word> -> void {
+    st b0 :oc;
+    st b1 :oc;
+    st b2 :oc;
+};
+
+:j9_cell<st:word code:word> -> void {
+    code 0 = ?{ st 226 151 136 :ou3; :return; }:{ 0 :drop; };
+    code 1 = ?{ st 226 151 135 :ou3; :return; }:{ 0 :drop; };
+    code 2 = ?{ st 226 157 150 :ou3; :return; }:{ 0 :drop; };
+    code 3 = ?{ st 226 159 144 :ou3; :return; }:{ 0 :drop; };
+    code 4 = ?{ st 226 138 149 :ou3; :return; }:{ 0 :drop; };
+    code 5 = ?{ st 226 138 150 :ou3; :return; }:{ 0 :drop; };
+    code 6 = ?{ st 226 138 151 :ou3; :return; }:{ 0 :drop; };
+    code 7 = ?{ st 226 138 152 :ou3; :return; }:{ 0 :drop; };
+    code 8 = ?{ st 226 138 187 :ou3; :return; }:{ 0 :drop; };
+    code 9 = ?{ st 226 138 188 :ou3; :return; }:{ 0 :drop; };
+    code 10 = ?{ st 226 138 189 :ou3; :return; }:{ 0 :drop; };
+    code 11 = ?{ st 226 159 160 :ou3; :return; }:{ 0 :drop; };
+    code 12 = ?{ st 226 159 163 :ou3; :return; }:{ 0 :drop; };
+    code 13 = ?{ st 226 159 164 :ou3; :return; }:{ 0 :drop; };
+    code 14 = ?{ st 226 159 170 :ou3; :return; }:{ 0 :drop; };
+    code 15 = ?{ st 226 159 171 :ou3; :return; }:{ 0 :drop; };
+    code 16 = ?{ st 226 151 134 :ou3; :return; }:{ 0 :drop; }; // ◆
+    code 17 = ?{ st 226 134 146 :ou3; :return; }:{ 0 :drop; }; // →
+    code 18 = ?{ st 226 134 144 :ou3; :return; }:{ 0 :drop; }; // ←
+    code 19 = ?{ st 226 134 147 :ou3; :return; }:{ 0 :drop; }; // ↓
+    st 226 148 130 :ou3; // │
+};
+
+:j9_encode<st:word jbuf:word jlen:word> -> void {
+    // Build nibbles array in a temp buffer (2 * jlen bytes)
+    [rcnt::jlen 2 *];
+    [nib::rcnt 32 + :ffi_buf_alloc];
+    [idx::0];
+    jlen #{
+        [b::jbuf idx :bget];
+        [m::b idx :j9_mask ^];
+        nib idx 2 * m 4 >> 15 & :bset;
+        nib idx 2 * 1 + m 15 & :bset;
+        idx 1 + -> idx;
+    };
+
+    // Header: //◈JUDECCA-9◈ [2D-BOUSTROPHEDON-RUNE-MAZE]\n
+    st "//" :os;
+    st 226 151 136 :ou3;
+    st "JUDECCA-9" :os;
+    st 226 151 136 :ou3;
+    st " [2D-BOUSTROPHEDON-RUNE-MAZE]\n" :os;
+
+    // Top border: ┌ + 38x ─ + ┐ + \n
+    st 226 148 140 :ou3;
+    38 #{ st 226 148 128 :ou3; };
+    st 226 148 144 :ou3;
+    st 10 :oc;
+
+    [row::64 :ffi_buf_alloc];
+    [cursor::0];
+    [ridx::0];
+    200000 #{
+        cursor rcnt >= ?{ :break; }:{ 0 :drop; };
+        [rem::rcnt cursor -];
+        [take::36];
+        rem 36 < ?{ rem -> take; }:{ 0 :drop; };
+        [is_last::cursor take + rcnt >=];
+        [ltr::ridx 2 % 0 =];
+
+        [ri::0];
+        38 #{ row ri 22 :bset; ri 1 + -> ri; };
+
+        ltr ?{
+            row 0 17 :bset;
+            [c::0];
+            take #{
+                row 1 c + nib cursor c + :bget :bset;
+                c 1 + -> c;
+            };
+            is_last ?{
+                take 36 < ?{
+                    row 1 take + 16 :bset;
+                    [dc::take 1 +];
+                    36 #{
+                        dc 36 >= ?{ :break; }:{ 0 :drop; };
+                        row 1 dc + cursor dc + 777 + :j9_mask 16 % :bset;
+                        dc 1 + -> dc;
+                    };
+                    row 37 22 :bset;
+                }:{
+                    row 37 16 :bset;
+                };
+            }:{
+                row 37 19 :bset;
+            };
+        }:{
+            row 37 18 :bset;
+            [c::0];
+            take #{
+                row 36 c - nib cursor c + :bget :bset;
+                c 1 + -> c;
+            };
+            is_last ?{
+                take 36 < ?{
+                    row 36 take - 16 :bset;
+                    [dc::take 1 +];
+                    36 #{
+                        dc 36 >= ?{ :break; }:{ 0 :drop; };
+                        row 36 dc - cursor dc + 999 + :j9_mask 16 % :bset;
+                        dc 1 + -> dc;
+                    };
+                    row 0 22 :bset;
+                }:{
+                    row 0 16 :bset;
+                };
+            }:{
+                row 0 19 :bset;
+            };
+        };
+
+        st 226 148 130 :ou3;
+        0 -> ri;
+        38 #{
+            st row ri :bget :j9_cell;
+            ri 1 + -> ri;
+        };
+        st 226 148 130 :ou3;
+        st 10 :oc;
+
+        cursor take + -> cursor;
+        ridx 1 + -> ridx;
+    };
+
+    // Bottom border: └ + 38x ─ + ┘ + \n
+    st 226 148 148 :ou3;
+    38 #{ st 226 148 128 :ou3; };
+    st 226 148 152 :ou3;
+    st 10 :oc;
+
+    row :ffi_buf_free :drop;
+    nib :ffi_buf_free :drop;
+};
+
+:ghost_zw<st:word crumb:word> -> void {
+    crumb 0 = ?{ st 226 128 139 :ou3; :return; }:{ 0 :drop; };
+    crumb 1 = ?{ st 226 128 140 :ou3; :return; }:{ 0 :drop; };
+    crumb 2 = ?{ st 226 128 141 :ou3; :return; }:{ 0 :drop; };
+    st 239 187 191 :ou3;
+};
+
+:ghost_encode<st:word pbuf:word plen:word> -> void {
+    [chunk::plen 4 /];
+    [i::0];
+    [line::0];
+    4 #{
+        line 0 = ?{ st "// Config: ok" :os; }:{
+        line 1 = ?{ st "// Runtime: ok" :os; }:{
+        line 2 = ?{ st "// Ver: 1.0" :os; }:{
+            st "// Status: ok" :os;
+        }; }; };
+        [end::line 1 + chunk *];
+        line 3 = end plen > :or ?{ plen -> end; }:{ 0 :drop; };
+        plen 1 + #{
+            i end >= ?{ :break; }:{ 0 :drop; };
+            [b::pbuf i :bget];
+            st b 6 >> 3 & :ghost_zw;
+            st b 4 >> 3 & :ghost_zw;
+            st b 2 >> 3 & :ghost_zw;
+            st b 3 & :ghost_zw;
+            i 1 + -> i;
+        };
+        st 10 :oc;
+        line 1 + -> line;
+    };
+};
+
+// =========================================================================
+// Web Tier: .jjs (WebAssembly 1.0 Canvas 2D) Emitter
+// =========================================================================
+
+:jjs_expr<st:word id:word> -> void {
+    id 0 = ?{ st "0" :os; :return; }:{ 0 :drop; };
+    [k::st id 0 :nget];
+    k 30 = ?{
+        [v::st id 1 :nget];
+        st id 2 :nget 0 != ?{ st v :ohex; }:{ st v :ou64; };
+        :return;
+    }:{ 0 :drop; };
+    k 31 = ?{ st id 1 :nget 0 != ?{ st "true" :os; }:{ st "false" :os; }; :return; }:{ 0 :drop; };
+    k 32 = ?{ st st st id 1 :nget :fnv1a :ohex; :return; }:{ 0 :drop; };
+    k 33 = ?{
+        [nm::st id 1 :nget];
+        st nm :osp;
+        :return;
+    }:{ 0 :drop; };
+    k 35 = ?{
+        [uop::st id 1 :nget];
+        [sub::st id 2 :nget];
+        uop 1 = ?{
+            st "(-(" :os;
+            st sub :jjs_expr;
+            st "))" :os;
+        }:{
+        uop 2 = ?{
+            st "(!(" :os;
+            st sub :jjs_expr;
+            st "))" :os;
+        }:{
+            st "(~(" :os;
+            st sub :jjs_expr;
+            st "))" :os;
+        }; };
+        :return;
+    }:{ 0 :drop; };
+    k 34 = ?{
+        st "(" :os;
+        st st id 2 :nget :jjs_expr;
+        st " " :os;
+        st st id 1 :nget 0 :op_cstr :os;
+        st " " :os;
+        st st id 3 :nget :jjs_expr;
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    k 36 = ?{
+        [cn::st id 1 :nget];
+        // Map gui_* -> web_*
+        st cn "gui_pixel" :seqc ?{
+            [a0::st id 2 :nget];
+            [a1::st a0 7 :nget];
+            [a2::st a1 7 :nget];
+            st "web_rect(" :os;
+            st a0 :jjs_expr;
+            st ", " :os;
+            st a1 :jjs_expr;
+            st ", 1, 1, " :os;
+            st a2 :jjs_expr;
+            st ")" :os;
+            :return;
+        }:{ 0 :drop; };
+        st cn "gui_clear" :seqc ?{ st "web_clear" :os; }:{
+        st cn "gui_rect" :seqc ?{ st "web_rect" :os; }:{
+        st cn "gui_num" :seqc ?{ st "web_text" :os; }:{
+            st cn :osp;
+        }; }; };
+        st "(" :os;
+        [a::st id 2 :nget];
+        [first::1];
+        256 #{
+            a 0 = ?{ :break; }:{ 0 :drop; };
+            first 0 = ?{ st ", " :os; }:{ 0 -> first; };
+            st a :jjs_expr;
+            st a 7 :nget -> a;
+        };
+        st ")" :os;
+        :return;
+    }:{ 0 :drop; };
+    st "0" :os;
+};
+
+:jjs_stmts<st:word head:word ind:word> -> void {
+    [cur::head];
+    200000 #{
+        cur 0 = ?{ :break; }:{ 0 :drop; };
+        [k::st cur 0 :nget];
+        k 20 = ?{
+            st ind :oind;
+            st "// " :os;
+            st st cur 1 :nget :osp;
+            st "\n" :os;
+        }:{
+        k 10 = ?{
+            st ind :oind;
+            st "let " :os;
+            st st cur 1 :nget :osp;
+            st " = " :os;
+            st st cur 2 :nget :jjs_expr;
+            st ";\n" :os;
+        }:{
+        k 11 = ?{
+            st ind :oind;
+            st st cur 1 :nget :osp;
+            st " = " :os;
+            st st cur 2 :nget :jjs_expr;
+            st ";\n" :os;
+        }:{
+        k 15 = ?{
+            st ind :oind;
+            st "return " :os;
+            st st cur 1 :nget :jjs_expr;
+            st ";\n" :os;
+        }:{
+        k 16 = ?{
+            st ind :oind;
+            st "web_log(" :os;
+            st st cur 1 :nget :jjs_expr;
+            st ");\n" :os;
+        }:{
+        k 17 = ?{
+            [ex::st cur 1 :nget];
+            // Drop native-only GUI lifecycle calls in WASM Canvas target
+            [skip::0];
+            st ex 0 :nget 36 = ?{
+                [cn::st ex 1 :nget];
+                st cn "gui_open" :seqc st cn "gui_present" :seqc :or
+                st cn "gui_sleep" :seqc :or st cn "gui_close" :seqc :or ?{ 1 -> skip; }:{ 0 :drop; };
+            }:{ 0 :drop; };
+            skip 0 = ?{
+                st ind :oind;
+                st ex :jjs_expr;
+                st ";\n" :os;
+            }:{ 0 :drop; };
+        }:{
+        k 12 = ?{
+            st ind :oind;
+            st "if (" :os;
+            st st cur 1 :nget :jjs_expr;
+            st ") {\n" :os;
+            st st cur 2 :nget ind 1 + :jjs_stmts;
+            [eb::st cur 3 :nget];
+            eb 0 != ?{
+                st ind :oind;
+                st "} else {\n" :os;
+                st eb ind 1 + :jjs_stmts;
+            }:{ 0 :drop; };
+            st ind :oind;
+            st "}\n" :os;
+        }:{
+        k 13 = ?{
+            st ind :oind;
+            st "while (" :os;
+            st st cur 1 :nget :jjs_expr;
+            st ") {\n" :os;
+            st st cur 2 :nget ind 1 + :jjs_stmts;
+            st ind :oind;
+            st "}\n" :os;
+        }:{
+        k 14 = ?{
+            st ind :oind;
+            st "for (let " :os;
+            st st cur 1 :nget :osp;
+            st " = " :os;
+            st st cur 2 :nget :jjs_expr;
+            st "; " :os;
+            st st cur 1 :nget :osp;
+            st cur 4 :nget 0 != ?{ st " <= " :os; }:{ st " < " :os; };
+            st st cur 3 :nget :jjs_expr;
+            st "; " :os;
+            st st cur 1 :nget :osp;
+            st " += 1) {\n" :os;
+            st st cur 5 :nget ind 1 + :jjs_stmts;
+            st ind :oind;
+            st "}\n" :os;
+        }:{ 0 :drop; }; }; }; }; }; }; }; }; };
+        st cur 7 :nget -> cur;
+    };
+};
+
+:jjs_emit_prog<st:word> -> void {
+    st "// Converted by judecca-convert (Pure Judecca Web Tier .jjs)\n" :os;
+    st "// Build: judeccaFIR build <file.jjs> --target wasm32 --web-out dist/ -o app.wasm\n\n" :os;
+    [dom::st 152 :r64];
+    dom 0 != ?{
+        st "// Personal Forge authorized domain: " :os;
+        st dom :osp;
+        st "\nconst AUTH_DOMAIN_HASH = " :os;
+        st st dom :fnv1a :ohex;
+        st ";\n\n" :os;
+    }:{ 0 :drop; };
+    [c::st 368 :r64];
+    [has_c::0];
+    10000 #{
+        c 0 = ?{ :break; }:{ 0 :drop; };
+        st "const " :os;
+        st st c 1 :nget :osp;
+        st " = " :os;
+        st st c 2 :nget :ou64;
+        st ";\n" :os;
+        1 -> has_c;
+        st c 7 :nget -> c;
+    };
+    has_c 0 != ?{ st "\n" :os; }:{ 0 :drop; };
+    [fn::st 376 :r64];
+    10000 #{
+        fn 0 = ?{ :break; }:{ 0 :drop; };
+        st "function " :os;
+        st st fn 1 :nget :osp;
+        st "(" :os;
+        [p::st fn 2 :nget];
+        [first::1];
+        64 #{
+            p 0 = ?{ :break; }:{ 0 :drop; };
+            first 0 = ?{ st ", " :os; }:{ 0 -> first; };
+            st st p 1 :nget :osp;
+            st p 7 :nget -> p;
+        };
+        st ") {\n" :os;
+        dom 0 != st st fn 1 :nget "main" :seqc :and ?{
+            st "    let _fir_ok = fir_decoy_guard(AUTH_DOMAIN_HASH);\n" :os;
+            st "    if (_fir_ok == 0) {\n" :os;
+            st "        web_clear(0x161618);\n" :os;
+            st "        web_text(40, 60, 4040, 0x71717a);\n" :os;
+            st "        return 4040;\n" :os;
+            st "    }\n" :os;
+        }:{ 0 :drop; };
+        st st fn 3 :nget 1 :jjs_stmts;
+        st "}\n\n" :os;
+        st fn 7 :nget -> fn;
+    };
+};
+
+// =========================================================================
+// Unified Target Dispatcher + --to all Multi-Tier Output
+// =========================================================================
+
+:emit_one_tier<st:word tid:word> -> word {
+    // Emits tier `tid` (0..5) into out_buf (st[40]), returns byte length
+    [ob::st 40 :r64];
+    [tb::st 120 :r64];
+    [eb::st 432 :r64];
+    tid 0 = ?{
+        st 464 ob :w64;
+        st 472 0 :w64;
+        st :jds_emit_prog;
+        st 472 :r64 :return;
+    }:{ 0 :drop; };
+    tid 1 = ?{
+        st 464 ob :w64;
+        st 472 0 :w64;
+        st :jai_emit_prog;
+        st 472 :r64 :return;
+    }:{ 0 :drop; };
+    tid 2 = ?{
+        st 464 ob :w64;
+        st 472 0 :w64;
+        st :jud_emit_prog;
+        st 472 :r64 :return;
+    }:{ 0 :drop; };
+    tid 3 = ?{
+        // .jud -> tmp_buf -> .j9 -> out_buf
+        st 464 tb :w64;
+        st 472 0 :w64;
+        st :jud_emit_prog;
+        [jl::st 472 :r64];
+        st 464 ob :w64;
+        st 472 0 :w64;
+        st tb jl :j9_encode;
+        st 472 :r64 :return;
+    }:{ 0 :drop; };
+    tid 4 = ?{
+        // .jud -> tmp_buf -> .j9 -> extra_buf -> Ghost -> out_buf
+        st 464 tb :w64;
+        st 472 0 :w64;
+        st :jud_emit_prog;
+        [jl::st 472 :r64];
+        st 464 eb :w64;
+        st 472 0 :w64;
+        st tb jl :j9_encode;
+        [ml::st 472 :r64];
+        st 464 ob :w64;
+        st 472 0 :w64;
+        ml 12 * 128 + 65535 < ?{
+            st eb ml :ghost_encode;
+        }:{
+            st tb jl :ghost_encode;
+        };
+        st 472 :r64 :return;
+    }:{ 0 :drop; };
+    st 464 ob :w64;
+    st 472 0 :w64;
+    st :jjs_emit_prog;
+    st 472 :r64;
+};
+
+:stem_from_path<st:word p_sp:word> -> word {
+    p_sp 0 = ?{ st "output" :sp_cstr :return; }:{ 0 :drop; };
+    [sb::st 88 :r64];
+    [off::p_sp 32 >>];
+    [len::p_sp 0xffffffff &];
+    [slash::0];
+    [dot::len];
+    [i::0];
+    len #{
+        [c::sb off i + :bget];
+        c 47 = c 92 = :or ?{ i 1 + -> slash; len -> dot; }:{ 0 :drop; };
+        c 46 = ?{ i -> dot; }:{ 0 :drop; };
+        i 1 + -> i;
+    };
+    dot slash <= ?{ len -> dot; }:{ 0 :drop; };
+    st sb off slash + dot slash - :sp_buf;
+};
+
+:emit_all_and_write<st:word> -> word {
+    // Handles both single target and --to all -o <dir>
+    [all_m::st 232 :r64];
+    [out_p::st 224 :r64];
+    [ob::st 40 :r64];
+    all_m 0 = ?{
+        [tid::st 56 :r64];
+        [olen::st tid :emit_one_tier];
+        st out_p ob olen :io_write_out :return;
+    }:{ 0 :drop; };
+
+    // --to all: create output dir (default ".") and write all 6 files
+    [dir_sp::out_p];
+    dir_sp 0 = ?{ st "." :sp_cstr -> dir_sp; }:{
+        [s_mk::st 360 :r64];
+        s_mk 0 != ?{
+            [dp::st 88 :r64 :ffi_buf_ptr dir_sp 32 >> +];
+            s_mk dp 493 :ffi_call2 :drop; // 0755
+        }:{ 0 :drop; };
+    };
+    [stem::st st 216 :r64 :stem_from_path];
+    [pfx::st st dir_sp st "/" :sp_cstr :sp_cat stem :sp_cat];
+    [tid::0];
+    6 #{
+        [olen::st tid :emit_one_tier];
+        [ext::0];
+        tid 0 = ?{ st ".jds" :sp_cstr -> ext; }:{
+        tid 1 = ?{ st ".jai" :sp_cstr -> ext; }:{
+        tid 2 = ?{ st ".jud" :sp_cstr -> ext; }:{
+        tid 3 = ?{ st ".j9" :sp_cstr -> ext; }:{
+        tid 4 = ?{ st ".ghost.j9" :sp_cstr -> ext; }:{
+            st ".jjs" :sp_cstr -> ext;
+        }; }; }; }; };
+        [fp::st pfx ext :sp_cat];
+        st fp ob olen :io_write_out 0 = ?{ 0 :return; }:{ 0 :drop; };
+        tid 1 + -> tid;
+    };
+    1;
+};
